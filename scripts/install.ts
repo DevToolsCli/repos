@@ -1,0 +1,89 @@
+#!/usr/bin/env bun
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const isWin = process.platform === 'win32';
+const rootDir = path.resolve(import.meta.dir, '..');
+const binName = isWin ? 'gyt.exe' : 'gyt';
+const sourceBin = path.join(rootDir, 'dist', binName);
+
+function targetDir(): string {
+  if (isWin) {
+    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return path.join(base, 'gyt', 'bin');
+  }
+  return path.join(os.homedir(), '.local', 'bin');
+}
+
+function legacyLauncherDir(): string {
+  if (isWin) {
+    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return path.join(base, 'repos-cli');
+  }
+  const base = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+  return path.join(base, 'repos-cli');
+}
+
+function cleanLegacyGitAliases(): void {
+  const aliases = ['repos', 'rama', 'docs', 'repo'];
+  for (const name of aliases) {
+    const cur = spawnSync('git', ['config', '--global', '--get', `alias.${name}`], { encoding: 'utf8' });
+    const val = (cur.stdout || '').trim();
+    if (val.includes('repos.js') || val.includes('repos-launcher')) {
+      spawnSync('git', ['config', '--global', '--unset', `alias.${name}`], { encoding: 'utf8' });
+      console.log(`Alias legacy eliminado: git ${name}`);
+    }
+  }
+  const oldDir = legacyLauncherDir();
+  if (fs.existsSync(oldDir)) {
+    fs.rmSync(oldDir, { recursive: true, force: true });
+    console.log(`Carpeta legacy eliminada: ${oldDir}`);
+  }
+}
+
+const dir = targetDir();
+const dest = path.join(dir, binName);
+const args = process.argv.slice(2);
+
+if (args.includes('--uninstall')) {
+  if (fs.existsSync(dest)) {
+    fs.unlinkSync(dest);
+    console.log(`Desinstalado: ${dest}`);
+  } else {
+    console.log(`No estaba instalado en ${dest}`);
+  }
+  if (args.includes('--clean-legacy')) cleanLegacyGitAliases();
+  process.exit(0);
+}
+
+if (!fs.existsSync(sourceBin)) {
+  console.error(`Falta el binario compilado: ${sourceBin}`);
+  console.error('Ejecuta primero: bun run build');
+  process.exit(1);
+}
+
+fs.mkdirSync(dir, { recursive: true });
+fs.copyFileSync(sourceBin, dest);
+if (!isWin) {
+  fs.chmodSync(dest, 0o755);
+}
+console.log(`Binario instalado en: ${dest}`);
+
+if (args.includes('--clean-legacy')) {
+  cleanLegacyGitAliases();
+}
+
+const pathEnv = (process.env.PATH || '').split(path.delimiter).map((p) => path.resolve(p || '.'));
+if (!pathEnv.includes(path.resolve(dir))) {
+  console.log('');
+  console.log(`Nota: "${dir}" no parece estar en tu PATH.`);
+  if (isWin) {
+    console.log(`Agregalo en PowerShell: [Environment]::SetEnvironmentVariable("Path", $env:Path + ";${dir}", "User")`);
+  } else {
+    console.log(`Agrega a tu ~/.bashrc o ~/.zshrc:  export PATH="${dir}:$PATH"`);
+  }
+} else {
+  console.log('Listo: ya puedes ejecutar "gyt help" desde cualquier directorio.');
+}

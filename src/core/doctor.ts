@@ -1,0 +1,745 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  detectOngoingOperation,
+  fileHasConflictMarkers,
+  getUnmergedFiles,
+  isSensitiveFile,
+  listChanges,
+  OngoingOperation,
+  pullBranch,
+} from './branch.ts';
+import { BASE_BRANCHES, gitPathFor } from './config.ts';
+import { gh, git, gitOut, openInEditor } from './exec.ts';
+import { markPrReadyIfDraft, resolveBranchPr, savePrCacheEntry } from './prs.ts';
+import { updateWorkspace } from './state.ts';
+import { WorkspaceContext } from './types.ts';
+
+export interface DiagnosticIssue {
+  code: string;
+  severity: 'error' | 'warn';
+  title: string;
+  explanation: string;
+  detail?: string;
+  data?: Record<string, unknown>;
+}
+
+export interface DiagnosisReport {
+  repoDir: string;
+  repoName: string;
+  branch: string;
+  originUrl: string;
+  issues: DiagnosticIssue[];
+}
+
+export interface DoctorFixAction {
+  id: string;
+  issueCode: string;
+  label: string;
+  note: string;
+  needsInput?: 'branchName' | 'originUrl' | 'identity';
+  dangerous?: boolean;
+  headlessSafe: boolean;
+  run: (input?: Record<string, string>) => { ok: boolean; message: string };
+}
+
+function classifyRemoteError(stderrText: string, originUrl: string): DiagnosticIssue {
+  const raw = stderrText.trim();
+  const low = raw.toLowerCase();
+
+  if (
+    low.includes('could not resolve host') ||
+    low.includes('failed to connect to') ||
+    low.includes('connection timed out') ||
+    low.includes('network is unreachable') ||
+    (low.includes('unable to access') && (low.includes('ssl') || low.includes('timed out') || low.includes('recv failure')))
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      severity: 'error',
+      title: 'Sin conexion con el servidor remoto (Red / DNS / SSL)',
+      explanation: 'Git no pudo conectarse con GitHub (red, firewall/VPN o DNS).',
+      detail: raw,
+    };
+  }
+  if (low.includes('permission denied (publickey)') || low.includes('host key verification failed')) {
+    return {
+      code: 'SSH_AUTH_ERROR',
+      severity: 'error',
+      title: 'Fallo de autenticacion por SSH (publickey)',
+      explanation: `El remoto "${originUrl}" requiere una llave SSH no cargada o prefieres HTTPS con gh.`,
+      detail: raw,
+    };
+  }
+  if (
+    low.includes('authentication failed') ||
+    low.includes('invalid username or token') ||
+    low.includes('invalid credentials') ||
+    low.includes('could not read username') ||
+    low.includes('terminal prompts disabled') ||
+    low.includes('bad credentials') ||
+    low.includes('error: 401')
+  ) {
+    return {
+      code: 'AUTH_MISSING_OR_EXPIRED',
+      severity: 'error',
+      title: 'Falta de credenciales o sesion expirada en Git/GitHub',
+      explanation: 'No se encontraron credenciales validas o tu token expiro.',
+      detail: raw,
+    };
+  }
+  if (
+    (low.includes('permission to') && low.includes('denied to')) ||
+    low.includes('error: 403') ||
+    low.includes('write access to repository not granted')
+  ) {
+    return {
+      code: 'PERMISSION_DENIED',
+      severity: 'error',
+      title: 'Sin permisos suficientes en este repositorio',
+      explanation: 'La cuenta activa no tiene permisos de lectura/escritura o falta autorizar SSO/org.',
+      detail: raw,
+    };
+  }
+  if (
+    low.includes('repository not found') ||
+    low.includes('does not appear to be a git repository') ||
+    low.includes('error: 404')
+  ) {
+    return {
+      code: 'REMOTE_REPO_NOT_FOUND',
+      severity: 'error',
+      title: 'El repositorio remoto no existe o no tienes acceso',
+      explanation: `origin (${originUrl}) devolvio "Repository not found".`,
+      detail: raw,
+    };
+  }
+  return {
+    code: 'REMOTE_UNKNOWN_ERROR',
+    severity: 'error',
+    title: 'Error al comunicarse con el repositorio remoto',
+    explanation: `No fue posible consultar "${originUrl}".`,
+    detail: raw,
+  };
+}
+
+function classifyPushRejection(stderrText: string, branch: string): DiagnosticIssue {
+  const raw = stderrText.trim();
+  const low = raw.toLowerCase();
+
+  if (low.includes('gh006') || low.includes('protected branch hook declined') || low.includes('required status check')) {
+    return {
+      code: 'PUSH_PROTECTED_BRANCH',
+      severity: 'error',
+      title: `Push bloqueado por proteccion de rama ("${branch}")`,
+      explanation: `GitHub rechazo el push directo a "${branch}" (GH006).`,
+      detail: raw,
+    };
+  }
+  if (low.includes('gh013') || low.includes('push protection') || low.includes('secret scanning') || low.includes('gh009')) {
+    return {
+      code: 'PUSH_SECRET_BLOCKED',
+      severity: 'error',
+      title: 'Push bloqueado por deteccion de secretos (GH013)',
+      explanation: 'GitHub detecto una credencial o llave en los commits locales.',
+      detail: raw,
+    };
+  }
+  if (low.includes('gh001') || low.includes('large files detected') || low.includes("exceeds github's file size limit")) {
+    return {
+      code: 'PUSH_LARGE_FILE',
+      severity: 'error',
+      title: 'Push bloqueado por archivo >100 MB (GH001)',
+      explanation: 'Uno de los commits locales incluye un archivo que supera el limite de GitHub.',
+      detail: raw,
+    };
+  }
+  if (
+    low.includes('non-fast-forward') ||
+    low.includes('fetch first') ||
+    low.includes('updates were rejected because the remote contains work') ||
+    low.includes('updates were rejected because the tip of your current branch is behind')
+  ) {
+    return {
+      code: 'PUSH_NON_FAST_FORWARD',
+      severity: 'error',
+      title: `Push rechazado: origin/${branch} tiene cambios nuevos`,
+      explanation: 'La rama remota contiene commits que no tienes en local.',
+      detail: raw,
+    };
+  }
+  if (low.includes('permission to') || low.includes('403') || low.includes('write access to repository not granted')) {
+    return {
+      code: 'PERMISSION_DENIED',
+      severity: 'error',
+      title: 'Push rechazado por falta de permisos de escritura',
+      explanation: 'Tu cuenta actual no tiene permisos WRITE/ADMIN.',
+      detail: raw,
+    };
+  }
+  if (low.includes('pre-push') && low.includes('hook')) {
+    return {
+      code: 'PRE_PUSH_HOOK_FAILED',
+      severity: 'error',
+      title: 'Hook local "pre-push" rechazo la subida',
+      explanation: 'Un script en .git/hooks/pre-push fallo.',
+      detail: raw,
+    };
+  }
+  return {
+    code: 'PUSH_REJECTED_GENERIC',
+    severity: 'error',
+    title: `El push de "${branch}" no se pudo completar`,
+    explanation: 'Git reporto un error validando el push hacia origin.',
+    detail: raw,
+  };
+}
+
+export function diagnoseRepository(
+  ctx: WorkspaceContext,
+  repoDir: string,
+  opts: { skipNetwork?: boolean } = {}
+): DiagnosisReport {
+  const repoName = path.basename(repoDir);
+  const issues: DiagnosticIssue[] = [];
+
+  for (const lockName of ['index.lock', 'HEAD.lock', 'shallow.lock', 'config.lock']) {
+    const lockPath = gitPathFor(repoDir, lockName);
+    if (lockPath && fs.existsSync(lockPath)) {
+      issues.push({
+        code: 'GIT_LOCK_FILE',
+        severity: 'error',
+        title: `Repositorio bloqueado (.git/${lockName})`,
+        explanation: `Existe "${lockPath}" de un proceso git interrumpido.`,
+        data: { lockPath, lockName },
+      });
+    }
+  }
+
+  const userName = gitOut(repoDir, ['config', 'user.name']);
+  const userEmail = gitOut(repoDir, ['config', 'user.email']);
+  if (!userName || !userEmail) {
+    issues.push({
+      code: 'GIT_IDENTITY_MISSING',
+      severity: 'warn',
+      title: 'Falta identidad Git (user.name / user.email)',
+      explanation: `user.name="${userName || '(vacio)'}", user.email="${userEmail || '(vacio)'}".`,
+      data: { userName, userEmail },
+    });
+  }
+
+  const ongoing = detectOngoingOperation(repoDir);
+  const unmerged = getUnmergedFiles(repoDir);
+  if (ongoing || unmerged.length > 0) {
+    const withMarkers = unmerged.filter((f) => fileHasConflictMarkers(repoDir, f));
+    issues.push({
+      code: 'CONFLICTS_OR_ONGOING_OP',
+      severity: 'error',
+      title: ongoing
+        ? `${ongoing.label}${unmerged.length ? ` (${unmerged.length} conflicto(s))` : ''}`
+        : `${unmerged.length} archivo(s) con conflictos sin resolver`,
+      explanation: unmerged.length
+        ? unmerged
+            .map((f) => `${f} (${withMarkers.includes(f) ? 'con marcadores <<<<<<<' : 'falta git add'})`)
+            .join(', ')
+        : `Hay un "${ongoing?.label}" pendiente de finalizar o abortar.`,
+      data: { ongoing, unmerged, withMarkers },
+    });
+  }
+
+  const branch = gitOut(repoDir, ['branch', '--show-current']);
+  if (!branch && (!ongoing || ongoing.kind !== 'rebase')) {
+    const headSha = gitOut(repoDir, ['rev-parse', '--short', 'HEAD']);
+    issues.push({
+      code: 'DETACHED_HEAD',
+      severity: 'error',
+      title: `HEAD desacoplado (${headSha || 'HEAD'})`,
+      explanation: 'No estas sobre ninguna rama local.',
+      data: { headSha },
+    });
+  }
+
+  const changes = listChanges(repoDir);
+  const sensitiveFiles = changes.filter((f) => !f.deleted && isSensitiveFile(f.file)).map((f) => f.file);
+  if (sensitiveFiles.length) {
+    issues.push({
+      code: 'SENSITIVE_FILES_IN_WORKTREE',
+      severity: 'warn',
+      title: `${sensitiveFiles.length} archivo(s) sensible(s) sin ignorar`,
+      explanation: `Bloquearan gyt commit: ${sensitiveFiles.join(', ')}`,
+      data: { sensitiveFiles },
+    });
+  }
+
+  const originUrl = gitOut(repoDir, ['remote', 'get-url', 'origin']);
+  if (!originUrl) {
+    issues.push({
+      code: 'MISSING_ORIGIN_REMOTE',
+      severity: 'error',
+      title: 'No tiene configurado el remoto "origin"',
+      explanation: 'Sin origin no se puede hacer pull ni push.',
+      data: { suggestedUrl: ctx.config.org ? `https://github.com/${ctx.config.org}/${repoName}.git` : '' },
+    });
+    return { repoDir, repoName, branch, originUrl: '', issues };
+  }
+
+  if (opts.skipNetwork) {
+    return { repoDir, repoName, branch, originUrl, issues };
+  }
+
+  const ghAuth = gh(repoDir, ['auth', 'status'], { nonInteractive: true });
+  const ghLoggedOut = !ghAuth.ok;
+
+  const lsRemote = git(repoDir, ['ls-remote', '--heads', 'origin'], { nonInteractive: true });
+  if (!lsRemote.ok) {
+    const remoteIssue = classifyRemoteError((lsRemote.stderr || lsRemote.stdout).trim(), originUrl);
+    remoteIssue.data = { originUrl, ghLoggedOut };
+    issues.push(remoteIssue);
+    return { repoDir, repoName, branch, originUrl, issues };
+  }
+
+  if (ghLoggedOut) {
+    issues.push({
+      code: 'GH_CLI_NOT_AUTHENTICATED',
+      severity: 'warn',
+      title: 'GitHub CLI (gh) sin sesion activa',
+      explanation: 'Funciones de PRs y catalogo requieren "gh auth login".',
+      detail: (ghAuth.stderr || ghAuth.stdout).trim(),
+      data: { originUrl },
+    });
+  } else {
+    const permRes = gh(repoDir, ['repo', 'view', '--json', 'viewerPermission,nameWithOwner'], { nonInteractive: true });
+    if (permRes.ok && permRes.stdout) {
+      try {
+        const meta = JSON.parse(permRes.stdout) as { viewerPermission?: string; nameWithOwner?: string };
+        if (meta.viewerPermission === 'READ' || meta.viewerPermission === 'TRIAGE') {
+          issues.push({
+            code: 'READ_ONLY_PERMISSION',
+            severity: 'warn',
+            title: `Permiso solo "${meta.viewerPermission}" en ${meta.nameWithOwner}`,
+            explanation: 'GitHub rechazara push directo sin permiso WRITE/ADMIN.',
+            data: { meta },
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  if (!branch) return { repoDir, repoName, branch, originUrl, issues };
+
+  git(repoDir, ['fetch', 'origin', '--prune'], { nonInteractive: true });
+
+  if (!ctx.config.protectedBranches.includes(branch) && !ghLoggedOut) {
+    const prInfo = resolveBranchPr(repoDir, branch, true);
+    if (prInfo && (prInfo.state === 'MERGED' || prInfo.state === 'CLOSED')) {
+      issues.push({
+        code: 'BRANCH_PR_CLOSED_OR_MERGED',
+        severity: 'warn',
+        title:
+          prInfo.state === 'MERGED'
+            ? `PR #${prInfo.id} de "${branch}" ya fue fusionado (MERGED)`
+            : `PR #${prInfo.id} de "${branch}" esta cerrado (CLOSED)`,
+        explanation:
+          prInfo.state === 'MERGED'
+            ? 'Vuelve a la rama base y limpia esta rama.'
+            : 'Usa "gyt pr returned" para reabrirlo o cambia de rama.',
+        data: { branch, prInfo },
+      });
+    }
+  }
+
+  const hasUpstream = git(repoDir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).ok;
+  const hasOriginBranch = git(repoDir, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${branch}`]).ok;
+
+  if (!hasUpstream) {
+    if (hasOriginBranch) {
+      const cnt = gitOut(repoDir, ['rev-list', '--left-right', '--count', `HEAD...origin/${branch}`]);
+      const [ahead = 0, behind = 0] = cnt ? cnt.split(/\s+/).map((n) => parseInt(n, 10) || 0) : [0, 0];
+      issues.push({
+        code: 'BRANCH_NO_UPSTREAM_REMOTE_EXISTS',
+        severity: 'warn',
+        title: `Rama "${branch}" sin upstream (existe origin/${branch})`,
+        explanation: `Adelante ${ahead}, atras ${behind}.`,
+        data: { branch, ahead, behind },
+      });
+    } else {
+      issues.push({
+        code: 'BRANCH_UNPUBLISHED',
+        severity: 'warn',
+        title: `Rama "${branch}" no publicada en origin`,
+        explanation: 'Aun existe solo en local.',
+        data: { branch },
+      });
+    }
+  } else {
+    const cnt = gitOut(repoDir, ['rev-list', '--left-right', '--count', 'HEAD...@{u}']);
+    const [ahead = 0, behind = 0] = cnt ? cnt.split(/\s+/).map((n) => parseInt(n, 10) || 0) : [0, 0];
+    if (ahead > 0 && behind > 0) {
+      issues.push({
+        code: 'BRANCH_DIVERGED',
+        severity: 'error',
+        title: `Divergencia: ↑${ahead} locales, ↓${behind} en origin/${branch}`,
+        explanation: 'El push sera rechazado hasta integrar los cambios remotos.',
+        data: { branch, ahead, behind, dirty: changes.length > 0 },
+      });
+    } else if (behind > 0) {
+      issues.push({
+        code: 'BRANCH_BEHIND',
+        severity: changes.length > 0 ? 'error' : 'warn',
+        title: `Atras ↓${behind} commit(s) de origin/${branch}${changes.length ? ` (${changes.length} locales)` : ''}`,
+        explanation: changes.length
+          ? 'Hay commits remotos y cambios locales sin guardar.'
+          : 'Hay commits nuevos en origin por descargar.',
+        data: { branch, behind, dirty: changes.length > 0 },
+      });
+    } else if (ahead > 0) {
+      const dryPush = git(repoDir, ['push', '--dry-run', 'origin', branch], { nonInteractive: true });
+      if (!dryPush.ok) {
+        const pushIssue = classifyPushRejection((dryPush.stderr || dryPush.stdout).trim(), branch);
+        pushIssue.data = { branch, ahead };
+        issues.push(pushIssue);
+      } else {
+        issues.push({
+          code: 'UNPUSHED_COMMITS_READY',
+          severity: 'warn',
+          title: `${ahead} commit(s) listos sin subir en "${branch}"`,
+          explanation: 'Pasaron validacion dry-run contra origin.',
+          data: { branch, ahead },
+        });
+      }
+    }
+  }
+
+  return { repoDir, repoName, branch, originUrl, issues };
+}
+
+export function buildFixActionsForReport(ctx: WorkspaceContext, report: DiagnosisReport): DoctorFixAction[] {
+  const actions: DoctorFixAction[] = [];
+  const { repoDir, branch } = report;
+
+  for (const iss of report.issues) {
+    const d = iss.data || {};
+    switch (iss.code) {
+      case 'GIT_LOCK_FILE':
+        actions.push({
+          id: `unlock:${d.lockName}`,
+          issueCode: iss.code,
+          label: `Eliminar bloqueo .git/${d.lockName}`,
+          note: 'Desbloquea el repositorio',
+          headlessSafe: true,
+          run: () => {
+            const p = String(d.lockPath || '');
+            if (p && fs.existsSync(p)) fs.unlinkSync(p);
+            return { ok: true, message: `Eliminado ${p}` };
+          },
+        });
+        break;
+
+      case 'GIT_IDENTITY_MISSING':
+        actions.push({
+          id: 'identity:gh',
+          issueCode: iss.code,
+          label: 'Configurar user.name/email desde GitHub (gh)',
+          note: 'Usa tu cuenta autenticada en gh',
+          headlessSafe: true,
+          run: () => {
+            const r = gh(repoDir, ['api', 'user', '--jq', '[.login, (.name // .login), (.email // "")] | @tsv'], {
+              nonInteractive: true,
+            });
+            if (!r.ok || !r.stdout.trim()) return { ok: false, message: 'No se pudo consultar gh api user.' };
+            const [login, name, email] = r.stdout.trim().split('\t');
+            const finalName = (name || login || '').trim();
+            const finalEmail = (email || `${login}@users.noreply.github.com`).trim();
+            git(repoDir, ['config', '--global', 'user.name', finalName]);
+            git(repoDir, ['config', '--global', 'user.email', finalEmail]);
+            return { ok: true, message: `Identidad configurada: ${finalName} <${finalEmail}>` };
+          },
+        });
+        break;
+
+      case 'CONFLICTS_OR_ONGOING_OP': {
+        const ongoing = d.ongoing as OngoingOperation | null;
+        const unmerged = (d.unmerged as string[]) || [];
+        const withMarkers = (d.withMarkers as string[]) || [];
+        if (unmerged.length) {
+          actions.push({
+            id: 'conflict:open',
+            issueCode: iss.code,
+            label: `Abrir ${unmerged.length} archivo(s) en conflicto en editor`,
+            note: unmerged.slice(0, 3).join(', '),
+            headlessSafe: false,
+            run: () => {
+              openInEditor(ctx.config.editor, repoDir, unmerged, true);
+              return { ok: true, message: 'Archivos abiertos en el editor.' };
+            },
+          });
+        }
+        if (withMarkers.length === 0) {
+          actions.push({
+            id: 'conflict:continue',
+            issueCode: iss.code,
+            label: `Marcar resueltos (git add -A) y continuar ${ongoing ? ongoing.kind : 'commit'}`,
+            note: 'Sin marcadores <<<<<<< detectados',
+            headlessSafe: true,
+            run: () => {
+              git(repoDir, ['add', '-A'], { nonInteractive: true });
+              const res = ongoing
+                ? git(repoDir, ongoing.continueCmd, { nonInteractive: true })
+                : git(repoDir, ['commit', '--no-edit'], { nonInteractive: true });
+              return { ok: res.ok, message: res.ok ? 'Operacion completada.' : (res.stderr || res.stdout).trim() };
+            },
+          });
+        }
+        if (ongoing) {
+          actions.push({
+            id: 'conflict:abort',
+            issueCode: iss.code,
+            label: `Abortar ${ongoing.label}`,
+            note: `git ${ongoing.abortCmd.join(' ')}`,
+            headlessSafe: true,
+            run: () => {
+              const r = git(repoDir, ongoing.abortCmd, { nonInteractive: true });
+              return { ok: r.ok, message: r.ok ? 'Operacion abortada.' : r.stderr.trim() };
+            },
+          });
+        }
+        break;
+      }
+
+      case 'DETACHED_HEAD':
+        actions.push({
+          id: 'detached:base',
+          issueCode: iss.code,
+          label: 'Volver a la rama principal (main/master)',
+          note: 'git checkout <base>',
+          headlessSafe: true,
+          run: () => {
+            const base =
+              BASE_BRANCHES.find((b) => git(repoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${b}`]).ok) ||
+              'main';
+            const r = git(repoDir, ['checkout', base], { nonInteractive: true });
+            try {
+              updateWorkspace(ctx);
+            } catch {
+              /* ignore */
+            }
+            return { ok: r.ok, message: r.ok ? `Cambiado a ${base}.` : r.stderr.trim() };
+          },
+        });
+        break;
+
+      case 'SENSITIVE_FILES_IN_WORKTREE': {
+        const sensitiveFiles = (d.sensitiveFiles as string[]) || [];
+        actions.push({
+          id: 'sensitive:gitignore',
+          issueCode: iss.code,
+          label: `Agregar ${sensitiveFiles.join(', ')} a .gitignore y quitar de stage`,
+          note: 'Conserva los archivos en disco sin subirlos',
+          headlessSafe: true,
+          run: () => {
+            const giPath = path.join(repoDir, '.gitignore');
+            const existing = fs.existsSync(giPath) ? fs.readFileSync(giPath, 'utf8') : '';
+            const lines = existing.split(/\r?\n/).map((s) => s.trim());
+            const toAdd = sensitiveFiles.filter((f) => !lines.includes(f));
+            if (toAdd.length) {
+              const prefix = existing && !existing.endsWith('\n') ? '\n' : '';
+              fs.writeFileSync(giPath, existing + prefix + toAdd.join('\n') + '\n', 'utf8');
+            }
+            for (const f of sensitiveFiles) git(repoDir, ['rm', '--cached', '--ignore-unmatch', '--', f]);
+            return { ok: true, message: `Protegidos en .gitignore: ${sensitiveFiles.join(', ')}` };
+          },
+        });
+        break;
+      }
+
+      case 'MISSING_ORIGIN_REMOTE': {
+        const suggested = String(d.suggestedUrl || '');
+        if (suggested) {
+          actions.push({
+            id: 'origin:set-suggested',
+            issueCode: iss.code,
+            label: `Configurar origin = ${suggested}`,
+            note: `Org "${ctx.config.org}"`,
+            headlessSafe: true,
+            run: () => {
+              const r = git(repoDir, ['remote', 'add', 'origin', suggested]);
+              return { ok: r.ok, message: r.ok ? `origin configurado: ${suggested}` : r.stderr.trim() };
+            },
+          });
+        }
+        break;
+      }
+
+      case 'SSH_AUTH_ERROR': {
+        const originUrl = String(d.originUrl || '');
+        if (originUrl.startsWith('git@github.com:')) {
+          actions.push({
+            id: 'auth:ssh-to-https',
+            issueCode: iss.code,
+            label: 'Cambiar origin de SSH a HTTPS + gh auth setup-git',
+            note: originUrl.replace(/^git@github\.com:/, 'https://github.com/'),
+            headlessSafe: true,
+            run: () => {
+              const httpsUrl = originUrl.replace(/^git@github\.com:/, 'https://github.com/');
+              git(repoDir, ['remote', 'set-url', 'origin', httpsUrl]);
+              gh(repoDir, ['auth', 'setup-git'], { nonInteractive: true });
+              return { ok: true, message: `origin actualizado a ${httpsUrl}` };
+            },
+          });
+        }
+        break;
+      }
+
+      case 'BRANCH_NO_UPSTREAM_REMOTE_EXISTS':
+        actions.push({
+          id: 'upstream:link-rebase',
+          issueCode: iss.code,
+          label: `Enlazar origin/${branch} y hacer pull --rebase`,
+          note: 'Recomendado',
+          headlessSafe: true,
+          run: () => {
+            git(repoDir, ['branch', `--set-upstream-to=origin/${branch}`, branch]);
+            const r = git(repoDir, ['pull', '--rebase', 'origin', branch], { nonInteractive: true });
+            return { ok: r.ok, message: r.ok ? `Upstream enlazado y sincronizado.` : (r.stderr || r.stdout).trim() };
+          },
+        });
+        break;
+
+      case 'BRANCH_UNPUBLISHED':
+        actions.push({
+          id: 'branch:publish',
+          issueCode: iss.code,
+          label: `Publicar "${branch}" en origin (push -u)`,
+          note: `git push -u origin ${branch}`,
+          headlessSafe: true,
+          run: () => {
+            const r = git(repoDir, ['push', '-u', 'origin', branch], { nonInteractive: true });
+            return { ok: r.ok, message: r.ok ? `Rama ${branch} publicada.` : (r.stderr || r.stdout).trim() };
+          },
+        });
+        break;
+
+      case 'BRANCH_DIVERGED':
+      case 'PUSH_NON_FAST_FORWARD':
+        actions.push({
+          id: 'diverged:rebase-push',
+          issueCode: iss.code,
+          label: 'Rebase + push (pull --rebase && push) [Recomendado]',
+          note: 'Auto-stash si hay cambios locales',
+          headlessSafe: true,
+          run: () => {
+            const dirty = Boolean(d.dirty);
+            if (dirty) git(repoDir, ['stash', 'push', '-u', '-m', 'gyt-doctor-autostash'], { nonInteractive: true });
+            const p = git(repoDir, ['pull', '--rebase', 'origin', branch], { nonInteractive: true });
+            if (!p.ok) return { ok: false, message: 'Conflictos en rebase; ejecuta gyt doctor de nuevo.' };
+            const ps = git(repoDir, ['push', '-u', 'origin', branch], { nonInteractive: true });
+            if (dirty) git(repoDir, ['stash', 'pop']);
+            return { ok: ps.ok, message: ps.ok ? 'Rebase y push completados.' : (ps.stderr || ps.stdout).trim() };
+          },
+        });
+        actions.push({
+          id: 'diverged:merge-push',
+          issueCode: iss.code,
+          label: 'Merge + push (pull --no-rebase && push)',
+          note: 'Crea commit de fusion',
+          headlessSafe: true,
+          run: () => {
+            const p = git(repoDir, ['pull', '--no-rebase', 'origin', branch], { nonInteractive: true });
+            if (!p.ok) return { ok: false, message: 'Conflictos en merge; ejecuta gyt doctor de nuevo.' };
+            const ps = git(repoDir, ['push', '-u', 'origin', branch], { nonInteractive: true });
+            return { ok: ps.ok, message: ps.ok ? 'Merge y push completados.' : (ps.stderr || ps.stdout).trim() };
+          },
+        });
+        break;
+
+      case 'BRANCH_BEHIND':
+        actions.push({
+          id: 'behind:pull',
+          issueCode: iss.code,
+          label: d.dirty ? 'Auto-stash + pull --rebase + stash pop' : 'Actualizar rama (gyt pull)',
+          note: d.dirty ? 'Protege cambios locales' : 'Descarga commits nuevos',
+          headlessSafe: true,
+          run: () => {
+            if (d.dirty) {
+              const st = git(repoDir, ['stash', 'push', '-u', '-m', 'gyt-doctor-autostash'], { nonInteractive: true });
+              if (!st.ok) return { ok: false, message: st.stderr.trim() };
+              const p = git(repoDir, ['pull', '--rebase', 'origin', branch], { nonInteractive: true });
+              if (p.ok) git(repoDir, ['stash', 'pop']);
+              return { ok: p.ok, message: p.ok ? 'Rama actualizada y cambios restaurados.' : p.stderr.trim() };
+            }
+            try {
+              pullBranch(repoDir, { nonInteractive: true, quiet: true });
+              return { ok: true, message: `Rama ${branch} actualizada.` };
+            } catch (e) {
+              return { ok: false, message: (e as Error).message };
+            }
+          },
+        });
+        break;
+
+      case 'BRANCH_PR_CLOSED_OR_MERGED': {
+        const prInfo = d.prInfo as { state?: string } | undefined;
+        const base =
+          BASE_BRANCHES.find((b) => git(repoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${b}`]).ok) || 'main';
+        if (prInfo?.state === 'MERGED') {
+          actions.push({
+            id: 'merged:cleanup',
+            issueCode: iss.code,
+            label: `Volver a "${base}", pull y borrar rama local "${branch}"`,
+            note: 'Limpia la rama ya fusionada',
+            headlessSafe: true,
+            run: () => {
+              const ck = git(repoDir, ['checkout', base], { nonInteractive: true });
+              if (!ck.ok) return { ok: false, message: ck.stderr.trim() };
+              git(repoDir, ['pull'], { nonInteractive: true });
+              git(repoDir, ['branch', '-D', branch]);
+              savePrCacheEntry(repoDir, branch, null);
+              try {
+                updateWorkspace(ctx);
+              } catch {
+                /* ignore */
+              }
+              return { ok: true, message: `En ${base} y rama ${branch} eliminada.` };
+            },
+          });
+        }
+        break;
+      }
+
+      case 'PUSH_SECRET_BLOCKED':
+      case 'PUSH_LARGE_FILE':
+        actions.push({
+          id: 'push:soft-reset',
+          issueCode: iss.code,
+          label: 'Deshacer ultimo commit suavemente (reset --soft HEAD~1)',
+          note: 'Conserva tus cambios locales para retirar el archivo',
+          headlessSafe: true,
+          run: () => {
+            const r = git(repoDir, ['reset', '--soft', 'HEAD~1']);
+            git(repoDir, ['restore', '--staged', '.']);
+            return { ok: r.ok, message: r.ok ? 'Ultimo commit deshecho conservando cambios.' : r.stderr.trim() };
+          },
+        });
+        break;
+
+      case 'UNPUSHED_COMMITS_READY':
+        actions.push({
+          id: 'unpushed:push',
+          issueCode: iss.code,
+          label: `Subir cambios ahora (git push -u origin ${branch})`,
+          note: 'Publica tus commits locales',
+          headlessSafe: true,
+          run: () => {
+            const r = git(repoDir, ['push', '-u', 'origin', branch], { nonInteractive: true });
+            if (r.ok && branch) markPrReadyIfDraft(ctx, repoDir, branch, true);
+            return { ok: r.ok, message: r.ok ? `Commits subidos a origin/${branch}.` : (r.stderr || r.stdout).trim() };
+          },
+        });
+        break;
+    }
+  }
+
+  return actions;
+}

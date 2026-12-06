@@ -1,0 +1,29 @@
+{
+  "name": "gyt",
+  "version": "1.0.0",
+  "description": "Multi-repo and branch/PR workflow CLI with compact Ink TUI and full non-TTY support",
+  "type": "module",
+  "bin": {
+    "gyt": "./dist/gyt"
+  },
+  "scripts": {
+    "dev": "bun run src/index.tsx",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "build": "bun run scripts/build.ts",
+    "build:linux": "bun run scripts/build.ts --target=linux",
+    "build:windows": "bun run scripts/build.ts --target=windows",
+    "install:bin": "bun run scripts/install.ts",
+    "uninstall:bin": "bun run scripts/install.ts --uninstall"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "ink": "^5.1.0",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "^18.3.12",
+    "typescript": "^5.8.2"
+  }
+}
