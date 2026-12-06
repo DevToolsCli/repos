@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import { runAutoReviewCommitStep } from '../../core/branch.ts';
+import { gitOut } from '../../core/exec.ts';
 import {
+  createPr,
+  editPr,
   FullPrView,
   integratePr,
   listAssignedPrs,
@@ -13,6 +16,7 @@ import {
   resumeReturnedPr,
   ReturnedPrItem,
   returnPr,
+  viewPr,
 } from '../../core/prs.ts';
 import { WorkspaceContext } from '../../core/types.ts';
 import { Divider, FooterBar, HeaderBar, InlineInput, sliceWindow, trunc, useViewport } from '../components.tsx';
@@ -68,7 +72,141 @@ export const PrMetaPrompt: React.FC<{
   );
 };
 
-// ---------- PR Review (select collaborator + commands_up + assign) ----------
+// ---------- PR Hub Menu (`repos pr` without subcommand) ----------
+export type PrHubAction = 'review' | 'inbox' | 'returned' | 'create' | 'edit' | 'view';
+
+export const PrHubView: React.FC<{
+  ctx: WorkspaceContext;
+  repoDir: string;
+  repoName: string;
+  onDone: (msg?: string) => void;
+}> = ({ ctx, repoDir, repoName, onDone }) => {
+  const { exit } = useApp();
+  const [sub, setSub] = useState<PrHubAction | null>(null);
+  const [cursor, setCursor] = useState(0);
+  const [status, setStatus] = useState('');
+  const { cols } = useViewport(5);
+  const branch = useMemo(() => gitOut(repoDir, ['branch', '--show-current']) || '(detached)', [repoDir]);
+
+  const items: Array<{ id: PrHubAction; label: string; note: string }> = [
+    { id: 'review', label: 'Pedir review (asignar reviewer + assignee)', note: 'commands_up + editar título/body opcional' },
+    { id: 'inbox', label: 'Bandeja de PRs asignados (inbox)', note: 'Abrir, merge squash, devolver o rechazar' },
+    { id: 'returned', label: 'PRs devueltos o cerrados (returned)', note: 'Ver comentario del revisor y retomar' },
+    { id: 'create', label: 'Crear PR para la rama actual', note: 'Título y descripción' },
+    { id: 'edit', label: 'Editar título y descripción del PR actual', note: 'Actualiza el PR en GitHub' },
+    { id: 'view', label: 'Ver detalle del PR actual', note: 'Estado, descripción y enlace' },
+  ];
+
+  useInput(
+    (input, key) => {
+      if (sub) return;
+      if (key.escape || (key.ctrl && input === 'c') || input === 'q' || input === 'Q') {
+        onDone();
+        exit();
+        return;
+      }
+      if (key.upArrow) setCursor((c) => Math.max(0, c - 1));
+      else if (key.downArrow) setCursor((c) => Math.min(items.length - 1, c + 1));
+      else if (key.return) {
+        const chosen = items[cursor];
+        if (!chosen) return;
+        if (chosen.id === 'view') {
+          try {
+            const pr = viewPr(repoDir, undefined, true);
+            onDone(
+              `#${pr.number} ${pr.title} [${pr.state}${pr.isDraft ? '/DRAFT' : ''}] (${pr.headRefName} → ${pr.baseRefName})\n${pr.url}\n${pr.body || '(sin descripcion)'}`
+            );
+            exit();
+          } catch (e) {
+            setStatus((e as Error).message);
+          }
+          return;
+        }
+        setStatus('');
+        setSub(chosen.id);
+      }
+    },
+    { isActive: !sub }
+  );
+
+  if (sub === 'review') return <PrReviewView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={onDone} />;
+  if (sub === 'inbox') return <PrInboxView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={onDone} />;
+  if (sub === 'returned') return <PrReturnedView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={onDone} />;
+  if (sub === 'create') {
+    const base = ctx.config.protectedBranches[0] || 'main';
+    return (
+      <PrMetaPrompt
+        header={`repos pr create · ${repoName} (${branch} → ${base})`}
+        defaultTitle={branch}
+        onResult={(meta) => {
+          if (!meta) {
+            onDone();
+            return;
+          }
+          try {
+            const pr = createPr(repoDir, {
+              branch,
+              base,
+              title: meta.title,
+              body: meta.body,
+              nonInteractive: true,
+            });
+            onDone(`✓ PR #${pr.id || ''} creado: ${pr.url || ''}`);
+          } catch (e) {
+            onDone(`Error: ${(e as Error).message}`);
+          }
+        }}
+      />
+    );
+  }
+  if (sub === 'edit') {
+    let currentTitle = branch;
+    let currentBody = '';
+    try {
+      const cur = viewPr(repoDir, undefined, true);
+      currentTitle = cur.title;
+      currentBody = cur.body || '';
+    } catch (e) {
+      setStatus((e as Error).message);
+      setSub(null);
+      return null;
+    }
+    return (
+      <PrMetaPrompt
+        header={`repos pr edit · ${repoName} (${branch})`}
+        defaultTitle={currentTitle}
+        defaultBody={currentBody}
+        onResult={(meta) => {
+          if (!meta) {
+            onDone();
+            return;
+          }
+          try {
+            const updated = editPr(repoDir, { title: meta.title, body: meta.body, nonInteractive: true });
+            onDone(`✓ PR #${updated.id || ''} actualizado.`);
+          } catch (e) {
+            onDone(`Error: ${(e as Error).message}`);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <Box flexDirection="column">
+      <HeaderBar title={`repos pr · ${repoName}`} meta={`rama: ${branch}`} />
+      {items.map((it, idx) => (
+        <Text key={it.id} bold={idx === cursor} color={idx === cursor ? 'cyan' : undefined}>
+          {trunc(`${idx === cursor ? '❯' : ' '} ${it.label.padEnd(42)} ${it.note}`, cols)}
+        </Text>
+      ))}
+      <Divider />
+      <FooterBar status={status} hint="↑↓ mover · enter abrir · q/esc salir" />
+    </Box>
+  );
+};
+
+// ---------- PR Review (select collaborator + optional edit title/body + commands_up + assign) ----------
 export const PrReviewView: React.FC<{
   ctx: WorkspaceContext;
   repoDir: string;
@@ -84,6 +222,12 @@ export const PrReviewView: React.FC<{
   const [filter, setFilter] = useState('');
   const [cursor, setCursor] = useState(0);
   const [status, setStatus] = useState('');
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [customTitle, setCustomTitle] = useState<string | undefined>(title);
+  const [customBody, setCustomBody] = useState<string | undefined>(body);
+  const [editField, setEditField] = useState<'title' | 'body'>('title');
+  const [draftTitle, setDraftTitle] = useState(title || '');
+  const [draftBody, setDraftBody] = useState(body || '');
   const { cols, listRows } = useViewport(5);
 
   const filtered = useMemo(() => {
@@ -93,60 +237,117 @@ export const PrReviewView: React.FC<{
 
   const safeCursor = Math.min(cursor, Math.max(0, filtered.length - 1));
 
-  useInput((input, key) => {
-    if (key.escape || (key.ctrl && input === 'c')) {
-      onDone();
-      exit();
-      return;
-    }
-    if (key.upArrow) {
-      setCursor((c) => Math.max(0, c - 1));
-      return;
-    }
-    if (key.downArrow) {
-      setCursor((c) => Math.min(Math.max(0, filtered.length - 1), c + 1));
-      return;
-    }
-    if (key.backspace || key.delete) {
-      setFilter((f) => f.slice(0, -1));
-      setCursor(0);
-      return;
-    }
-    if (key.return) {
-      const chosen = filtered[safeCursor];
-      if (!chosen) return;
-      try {
-        const res = requestPrReview(ctx, repoDir, {
-          reviewer: chosen.login,
-          title,
-          body,
-          bodyFile,
-          noHooks,
-          nonInteractive: true,
-          quiet: true,
-          runAutoStep: (b) => {
-            runAutoReviewCommitStep(ctx, repoDir, b, { nonInteractive: true, quiet: true });
-          },
-        });
-        onDone(
-          `✓ PR #${res.pr.id} asignado a @${res.reviewer}${res.reviewerWarning ? ` (aviso: ${res.reviewerWarning})` : ''}`
-        );
-        exit();
-      } catch (e) {
-        setStatus((e as Error).message);
+  useInput(
+    (input, key) => {
+      if (editingMeta) {
+        if (key.escape || (key.ctrl && input === 'c')) {
+          setEditingMeta(false);
+          return;
+        }
+        if (key.tab) setEditField((f) => (f === 'title' ? 'body' : 'title'));
+        return;
       }
-      return;
-    }
-    if (input && input.length === 1 && input > ' ' && !key.ctrl && !key.meta) {
-      setFilter((f) => f + input);
-      setCursor(0);
-    }
-  });
+      if (key.escape || (key.ctrl && input === 'c')) {
+        onDone();
+        exit();
+        return;
+      }
+      if (key.upArrow) {
+        setCursor((c) => Math.max(0, c - 1));
+        return;
+      }
+      if (key.downArrow) {
+        setCursor((c) => Math.min(Math.max(0, filtered.length - 1), c + 1));
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setFilter((f) => f.slice(0, -1));
+        setCursor(0);
+        return;
+      }
+      if (key.ctrl && input === 'e') {
+        try {
+          const cur = viewPr(repoDir, undefined, true);
+          setDraftTitle(customTitle ?? cur.title);
+          setDraftBody(customBody ?? (cur.body || ''));
+        } catch {
+          setDraftTitle(customTitle || '');
+          setDraftBody(customBody || '');
+        }
+        setEditField('title');
+        setEditingMeta(true);
+        return;
+      }
+      if (key.return) {
+        const chosen = filtered[safeCursor];
+        if (!chosen) return;
+        try {
+          const res = requestPrReview(ctx, repoDir, {
+            reviewer: chosen.login,
+            title: customTitle,
+            body: customBody,
+            bodyFile,
+            noHooks,
+            nonInteractive: true,
+            quiet: true,
+            runAutoStep: (b) => {
+              runAutoReviewCommitStep(ctx, repoDir, b, { nonInteractive: true, quiet: true });
+            },
+          });
+          onDone(
+            `✓ PR #${res.pr.id} asignado a @${res.reviewer}${res.reviewerWarning ? ` (aviso: ${res.reviewerWarning})` : ''}`
+          );
+          exit();
+        } catch (e) {
+          setStatus((e as Error).message);
+        }
+        return;
+      }
+      if (input && input.length === 1 && input > ' ' && !key.ctrl && !key.meta) {
+        setFilter((f) => f + input);
+        setCursor(0);
+      }
+    },
+    { isActive: true }
+  );
+
+  if (editingMeta) {
+    return (
+      <Box flexDirection="column">
+        <HeaderBar title={`Editar título/descripción antes de review · ${repoName}`} />
+        <InlineInput
+          label="Titulo"
+          value={draftTitle}
+          active={editField === 'title'}
+          onChange={setDraftTitle}
+          onSubmit={() => setEditField('body')}
+        />
+        <InlineInput
+          label="Descripcion"
+          value={draftBody}
+          placeholder="(opcional)"
+          active={editField === 'body'}
+          onChange={setDraftBody}
+          onSubmit={() => {
+            if (draftTitle.trim()) setCustomTitle(draftTitle.trim());
+            setCustomBody(draftBody.trim());
+            setStatus('Título/descripción listos para aplicar al asignar.');
+            setEditingMeta(false);
+          }}
+        />
+        <Divider />
+        <FooterBar hint="tab campo · enter guardar y volver · esc cancelar" />
+      </Box>
+    );
+  }
 
   const win = sliceWindow(filtered, safeCursor, listRows);
   return (
     <Box flexDirection="column">
-      <HeaderBar title={`gyt pr review · ${repoName}`} meta={`Filtro: ${filter || '(escribe)'}`} />
+      <HeaderBar
+        title={`repos pr review · ${repoName}`}
+        meta={`Filtro: ${filter || '(escribe)'}${customTitle || customBody ? ' · [desc editada]' : ''}`}
+      />
       {filtered.length === 0 ? (
         <Text dimColor>  (sin colaboradores coincidentes)</Text>
       ) : (
@@ -161,7 +362,7 @@ export const PrReviewView: React.FC<{
         })
       )}
       <Divider />
-      <FooterBar status={status} hint="↑↓ mover · enter asignar reviewer+assignee · escribe para filtrar · esc" />
+      <FooterBar status={status} hint="enter asignar · ctrl+e editar título/desc · escribe para filtrar · esc" />
     </Box>
   );
 };
@@ -179,7 +380,9 @@ export const PrInboxView: React.FC<{
   const [cursor, setCursor] = useState(0);
   const [actCursor, setActCursor] = useState(0);
   const [inputMode, setInputMode] = useState<null | 'merge' | 'return' | 'reject'>(null);
+  const [mergeField, setMergeField] = useState<'title' | 'body'>('title');
   const [textVal, setTextVal] = useState('');
+  const [mergeBodyVal, setMergeBodyVal] = useState('');
   const [status, setStatus] = useState('');
   const { cols, listRows } = useViewport(6);
 
@@ -198,10 +401,13 @@ export const PrInboxView: React.FC<{
         if (key.escape || (key.ctrl && input === 'c')) {
           setInputMode(null);
           setTextVal('');
+          setMergeBodyVal('');
+        } else if (inputMode === 'merge' && key.tab) {
+          setMergeField((f) => (f === 'title' ? 'body' : 'title'));
         }
         return;
       }
-      if (key.escape || (key.ctrl && input === 'c')) {
+      if (key.escape || (key.ctrl && input === 'c') || input === 'q' || input === 'Q') {
         if (selectedPr) {
           setSelectedPr(null);
           setActCursor(0);
@@ -235,6 +441,8 @@ export const PrInboxView: React.FC<{
           setStatus(ok ? `PR #${selectedPr.number} abierto.` : selectedPr.url);
         } else if (act.id === 'merge') {
           setTextVal(selectedPr.title);
+          setMergeBodyVal('');
+          setMergeField('title');
           setInputMode('merge');
         } else if (act.id === 'return') {
           setTextVal('');
@@ -245,19 +453,53 @@ export const PrInboxView: React.FC<{
         }
       }
     },
-    { isActive: !inputMode }
+    { isActive: true }
   );
 
-  if (selectedPr && inputMode) {
-    const label =
-      inputMode === 'merge'
-        ? 'Titulo squash'
-        : inputMode === 'return'
-          ? 'Motivo devolucion'
-          : 'Motivo rechazo (opcional)';
+  if (selectedPr && inputMode === 'merge') {
     return (
       <Box flexDirection="column">
-        <HeaderBar title={`gyt pr inbox · #${selectedPr.number} ${selectedPr.title}`} />
+        <HeaderBar title={`Integrar squash · #${selectedPr.number} (${selectedPr.headRefName} → ${selectedPr.baseRefName})`} />
+        <InlineInput
+          label="Titulo squash"
+          value={textVal}
+          active={mergeField === 'title'}
+          onChange={setTextVal}
+          onSubmit={() => setMergeField('body')}
+        />
+        <InlineInput
+          label="Descripcion"
+          value={mergeBodyVal}
+          placeholder="(opcional, enter para integrar)"
+          active={mergeField === 'body'}
+          onChange={setMergeBodyVal}
+          onSubmit={() => {
+            try {
+              const r = integratePr(ctx, repoDir, selectedPr, {
+                title: textVal,
+                body: mergeBodyVal,
+                nonInteractive: true,
+                quiet: true,
+              });
+              onDone(`✓ PR #${r.number} integrado en "${r.base}" y rama "${r.head}" eliminada.`);
+              exit();
+            } catch (e) {
+              setStatus((e as Error).message);
+              setInputMode(null);
+            }
+          }}
+        />
+        <Divider />
+        <FooterBar status={status} hint="tab campo · enter siguiente/integrar · esc volver" />
+      </Box>
+    );
+  }
+
+  if (selectedPr && inputMode) {
+    const label = inputMode === 'return' ? 'Motivo devolucion' : 'Motivo rechazo (opcional)';
+    return (
+      <Box flexDirection="column">
+        <HeaderBar title={`repos pr inbox · #${selectedPr.number} ${selectedPr.title}`} />
         <InlineInput
           label={label}
           value={textVal}
@@ -265,10 +507,7 @@ export const PrInboxView: React.FC<{
           onChange={setTextVal}
           onSubmit={() => {
             try {
-              if (inputMode === 'merge') {
-                const r = integratePr(ctx, repoDir, selectedPr, { title: textVal, nonInteractive: true, quiet: true });
-                onDone(`✓ PR #${r.number} integrado en "${r.base}" y rama "${r.head}" eliminada.`);
-              } else if (inputMode === 'return') {
+              if (inputMode === 'return') {
                 const r = returnPr(repoDir, selectedPr, data.me, textVal, true);
                 onDone(`✓ PR #${r.number} devuelto${r.author ? ` a @${r.author}` : ''}.`);
               } else {
@@ -313,7 +552,7 @@ export const PrInboxView: React.FC<{
   const win = sliceWindow(data.prs, safeIdx, listRows);
   return (
     <Box flexDirection="column">
-      <HeaderBar title={`gyt pr inbox · ${repoName}`} meta={`@${data.me} · ${data.prs.length} PR(s)`} />
+      <HeaderBar title={`repos pr inbox · ${repoName}`} meta={`@${data.me} · ${data.prs.length} PR(s)`} />
       {data.prs.length === 0 ? (
         <Text dimColor>  No tienes PRs abiertas asignadas.</Text>
       ) : (
@@ -328,7 +567,7 @@ export const PrInboxView: React.FC<{
         })
       )}
       <Divider />
-      <FooterBar status={status} hint="↑↓ mover · enter elegir PR · r actualizar · esc salir" />
+      <FooterBar status={status} hint="↑↓ mover · enter elegir PR · r actualizar · q/esc salir" />
     </Box>
   );
 };
@@ -345,50 +584,87 @@ export const PrReturnedView: React.FC<{
   const [selected, setSelected] = useState<ReturnedPrItem | null>(null);
   const [cursor, setCursor] = useState(0);
   const [actCursor, setActCursor] = useState(0);
+  const [resumingInput, setResumingInput] = useState(false);
+  const [resumeComment, setResumeComment] = useState('');
   const [status, setStatus] = useState('');
   const { cols, listRows } = useViewport(6);
 
-  useInput((input, key) => {
-    if (key.escape || (key.ctrl && input === 'c')) {
-      if (selected) {
-        setSelected(null);
-        setActCursor(0);
+  useInput(
+    (input, key) => {
+      if (resumingInput) {
+        if (key.escape || (key.ctrl && input === 'c')) {
+          setResumingInput(false);
+          setResumeComment('');
+        }
         return;
       }
-      onDone();
-      exit();
-      return;
-    }
-    if (!selected) {
-      if (key.upArrow) setCursor((c) => Math.max(0, c - 1));
-      else if (key.downArrow) setCursor((c) => Math.min(Math.max(0, data.prs.length - 1), c + 1));
-      else if (input === 'r') {
-        setData(listReturnedPrs(repoDir, true));
-        setStatus('Lista actualizada.');
-      } else if (key.return && data.prs[cursor]) {
-        setSelected(data.prs[cursor]);
-        setActCursor(0);
-      }
-      return;
-    }
-
-    if (key.upArrow) setActCursor((c) => Math.max(0, c - 1));
-    else if (key.downArrow) setActCursor((c) => Math.min(1, c + 1));
-    else if (key.return) {
-      if (actCursor === 0) {
-        try {
-          const r = resumeReturnedPr(ctx, repoDir, selected, data.me, { nonInteractive: true });
-          onDone(`✓ PR #${r.number} (${r.head}) retomado y activo.`);
-          exit();
-        } catch (e) {
-          setStatus((e as Error).message);
+      if (key.escape || (key.ctrl && input === 'c') || input === 'q' || input === 'Q') {
+        if (selected) {
+          setSelected(null);
+          setActCursor(0);
+          return;
         }
-      } else {
-        const ok = openInBrowser(repoDir, selected.url, selected.number);
-        setStatus(ok ? `Abierto #${selected.number}.` : selected.url);
+        onDone();
+        exit();
+        return;
       }
-    }
-  });
+      if (!selected) {
+        if (key.upArrow) setCursor((c) => Math.max(0, c - 1));
+        else if (key.downArrow) setCursor((c) => Math.min(Math.max(0, data.prs.length - 1), c + 1));
+        else if (input === 'r') {
+          setData(listReturnedPrs(repoDir, true));
+          setStatus('Lista actualizada.');
+        } else if (key.return && data.prs[cursor]) {
+          setSelected(data.prs[cursor]);
+          setActCursor(0);
+        }
+        return;
+      }
+
+      if (key.upArrow) setActCursor((c) => Math.max(0, c - 1));
+      else if (key.downArrow) setActCursor((c) => Math.min(1, c + 1));
+      else if (key.return) {
+        if (actCursor === 0) {
+          setResumeComment('');
+          setResumingInput(true);
+        } else {
+          const ok = openInBrowser(repoDir, selected.url, selected.number);
+          setStatus(ok ? `Abierto #${selected.number}.` : selected.url);
+        }
+      }
+    },
+    { isActive: true }
+  );
+
+  if (selected && resumingInput) {
+    return (
+      <Box flexDirection="column">
+        <HeaderBar title={`Retomar PR #${selected.number} (${selected.headRefName})`} />
+        <InlineInput
+          label="Comentario"
+          value={resumeComment}
+          placeholder="(opcional, enter para retomar)"
+          active={true}
+          onChange={setResumeComment}
+          onSubmit={() => {
+            try {
+              const r = resumeReturnedPr(ctx, repoDir, selected, data.me, {
+                comment: resumeComment,
+                nonInteractive: true,
+              });
+              onDone(`✓ PR #${r.number} (${r.head}) retomado y activo.`);
+              exit();
+            } catch (e) {
+              setStatus((e as Error).message);
+              setResumingInput(false);
+            }
+          }}
+        />
+        <Divider />
+        <FooterBar status={status} hint="enter retomar · esc volver" />
+      </Box>
+    );
+  }
 
   if (selected) {
     const cm = selected.feedback.lastReviewerComment;
@@ -418,7 +694,7 @@ export const PrReturnedView: React.FC<{
   const win = sliceWindow(data.prs, safeIdx, listRows);
   return (
     <Box flexDirection="column">
-      <HeaderBar title={`gyt pr returned · ${repoName}`} meta={`@${data.me} · ${data.prs.length} PR(s)`} />
+      <HeaderBar title={`repos pr returned · ${repoName}`} meta={`@${data.me} · ${data.prs.length} PR(s)`} />
       {data.prs.length === 0 ? (
         <Text dimColor>  No tienes PRs devueltos ni cerrados.</Text>
       ) : (
@@ -435,7 +711,7 @@ export const PrReturnedView: React.FC<{
         })
       )}
       <Divider />
-      <FooterBar status={status} hint="↑↓ mover · enter ver comentario · r actualizar · esc salir" />
+      <FooterBar status={status} hint="↑↓ mover · enter ver comentario · r actualizar · q/esc salir" />
     </Box>
   );
 };

@@ -5,15 +5,17 @@ import { gh, git, IS_WIN } from './exec.ts';
 import {
   CommitType,
   EXIT_ERROR,
-  GytError,
-  GytRepoConfig,
   OrgRootMeta,
+  REPO_STACK_OPTIONS,
+  RepoPinsConfig,
+  RepoStack,
   ReposConfig,
+  ReposError,
   WorkspaceContext,
 } from './types.ts';
 
 export const CONFIG_FILENAME = 'repos.config.json';
-export const REPO_GYT_CONFIG_FILENAME = '.gyt.json';
+export const REPO_PINS_FILENAME = '.repos.json';
 export const BASE_BRANCHES = ['main', 'master', 'dev'];
 
 export const DEFAULT_COMMIT_TYPES: CommitType[] = [
@@ -30,14 +32,14 @@ export const DEFAULT_COMMIT_TYPES: CommitType[] = [
   { type: 'revert', description: 'Revierte un commit anterior' },
 ];
 
-export function gytDataDir(): string {
-  if (process.env.GYT_DATA_DIR) return path.resolve(process.env.GYT_DATA_DIR);
+export function reposDataDir(): string {
+  if (process.env.REPOS_DATA_DIR) return path.resolve(process.env.REPOS_DATA_DIR);
   if (IS_WIN) {
     const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(base, 'gyt');
+    return path.join(base, 'repos');
   }
   const base = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
-  return path.join(base, 'gyt');
+  return path.join(base, 'repos');
 }
 
 export function parseJsonc<T = unknown>(text: string): T {
@@ -78,10 +80,6 @@ export function normalizeRelPath(raw: string): string {
 export function findConfigRoot(startDir = process.cwd()): string | null {
   if (process.env.REPOS_ROOT) {
     const resolved = path.resolve(process.env.REPOS_ROOT);
-    if (fs.existsSync(path.join(resolved, CONFIG_FILENAME))) return resolved;
-  }
-  if (process.env.GYT_ROOT) {
-    const resolved = path.resolve(process.env.GYT_ROOT);
     if (fs.existsSync(path.join(resolved, CONFIG_FILENAME))) return resolved;
   }
   let dir = path.resolve(startDir);
@@ -168,6 +166,9 @@ export function normalizeConfig(
       ? (rawCommit.types as CommitType[])
       : DEFAULT_COMMIT_TYPES;
 
+  const rawFocusGuard = String(raw.focusGuard || 'off').trim().toLowerCase();
+  const focusGuard = rawFocusGuard === 'warn' || rawFocusGuard === 'block' ? rawFocusGuard : 'off';
+
   return {
     org,
     workspaceFile,
@@ -178,6 +179,7 @@ export function normalizeConfig(
       ? raw.protectedBranches.map(String)
       : ['main', 'master'],
     ignoreFiles,
+    focusGuard,
     commit: {
       separator: typeof rawCommit.separator === 'string' ? rawCommit.separator : '/',
       types,
@@ -199,7 +201,7 @@ export function sanitizeFileKey(name: string): string {
 
 export function standaloneStateFile(org: string, rootDir: string): string {
   const key = org ? sanitizeFileKey(org) : `dir_${sanitizeFileKey(path.basename(rootDir))}`;
-  return path.join(gytDataDir(), 'orgs', `${key}.json`);
+  return path.join(reposDataDir(), 'orgs', `${key}.json`);
 }
 
 export function loadOrgMetaFromStateFile(stateFile: string): OrgRootMeta | undefined {
@@ -252,7 +254,7 @@ export function resolveWorkspaceContext(options: {
       const txt = fs.readFileSync(path.join(configRoot, CONFIG_FILENAME), 'utf8').replace(/^\uFEFF/, '');
       raw = JSON.parse(txt) as Record<string, unknown>;
     } catch (e) {
-      throw new GytError(
+      throw new ReposError(
         `No se pudo leer ${CONFIG_FILENAME} en ${configRoot}: ${(e as Error).message}`,
         EXIT_ERROR,
         'INVALID_CONFIG'
@@ -341,32 +343,88 @@ export function isRepoAllowed(ctx: WorkspaceContext, name: string): boolean {
   return !Array.isArray(ctx.config.include) || ctx.config.include.includes(name);
 }
 
-// ---------- Dedicated versionable repo config (.gyt.json) ----------
-export function repoGytConfigPath(repoDir: string): string {
-  return path.join(repoDir, REPO_GYT_CONFIG_FILENAME);
+// ---------- Dedicated versionable repo config (.repos.json) ----------
+export function repoPinsConfigPath(repoDir: string): string {
+  return path.join(repoDir, REPO_PINS_FILENAME);
 }
 
-export function loadRepoGytConfig(repoDir: string): GytRepoConfig {
-  const file = repoGytConfigPath(repoDir);
-  if (!fs.existsSync(file)) return { focusPins: [] };
+export function normalizeRepoStack(raw: unknown): RepoStack {
+  const s = String(raw || '').trim().toLowerCase();
+  const match = REPO_STACK_OPTIONS.find((o) => o.key === s);
+  return match ? match.key : 'auto';
+}
+
+export function loadRepoPinsConfig(repoDir: string): RepoPinsConfig {
+  const file = repoPinsConfigPath(repoDir);
+  if (!fs.existsSync(file)) return { stack: 'auto', focusPins: [], toPins: [] };
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown>;
-    const pins = Array.isArray(raw.focusPins)
+    const stack = normalizeRepoStack(raw.stack);
+    const focusPins = Array.isArray(raw.focusPins)
       ? [...new Set(raw.focusPins.map((p) => normalizeRelPath(String(p || ''))).filter(Boolean))]
       : [];
-    return { focusPins: pins };
+    const toPins = Array.isArray(raw.toPins)
+      ? [...new Set(raw.toPins.map((b) => String(b || '').trim()).filter(Boolean))]
+      : [];
+    return { stack, focusPins, toPins };
   } catch {
-    return { focusPins: [] };
+    return { stack: 'auto', focusPins: [], toPins: [] };
   }
 }
 
-export function saveRepoGytConfig(repoDir: string, cfg: GytRepoConfig): void {
-  const file = repoGytConfigPath(repoDir);
-  const pins = [...new Set(cfg.focusPins.map(normalizeRelPath).filter(Boolean))];
-  if (pins.length === 0) {
+export function saveRepoPinsConfig(repoDir: string, cfg: RepoPinsConfig): void {
+  const file = repoPinsConfigPath(repoDir);
+  const stack = normalizeRepoStack(cfg.stack);
+  const focusPins = [...new Set((cfg.focusPins || []).map(normalizeRelPath).filter(Boolean))];
+  const toPins = [...new Set((cfg.toPins || []).map((b) => String(b || '').trim()).filter(Boolean))];
+  if (focusPins.length === 0 && toPins.length === 0 && stack === 'auto') {
     if (fs.existsSync(file)) fs.unlinkSync(file);
     return;
   }
-  const payload = { focusPins: pins };
+  const payload: Record<string, unknown> = {};
+  if (stack !== 'auto') payload.stack = stack;
+  if (focusPins.length) payload.focusPins = focusPins;
+  if (toPins.length) payload.toPins = toPins;
   fs.writeFileSync(file, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+}
+
+// ---------- Per-branch versioned initial focus (.repos/focus/<branch>.json) ----------
+export function branchFocusSlug(branch: string): string {
+  return String(branch || '')
+    .trim()
+    .replace(/\//g, '__')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_');
+}
+
+export function branchFocusFilePath(repoDir: string, branch: string): string {
+  return path.join(repoDir, '.repos', 'focus', `${branchFocusSlug(branch)}.json`);
+}
+
+export function loadBranchDefaultFocus(repoDir: string, branch: string): string | null {
+  if (!branch) return null;
+  const file = branchFocusFilePath(repoDir, branch);
+  if (!fs.existsSync(file)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as { focus?: unknown };
+    if (typeof raw?.focus !== 'string') return null;
+    const clean = normalizeRelPath(raw.focus);
+    if (!clean || clean === '.' || clean.split('/').some((p) => !p || p === '.' || p === '..')) return null;
+    const full = path.join(repoDir, clean);
+    if (!fs.existsSync(full) || !fs.statSync(full).isDirectory()) return null;
+    if (fs.existsSync(path.join(full, '.git'))) return null;
+    return clean;
+  } catch {
+    return null;
+  }
+}
+
+export function saveBranchDefaultFocus(repoDir: string, branch: string, subfolder: string): string {
+  const file = branchFocusFilePath(repoDir, branch);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const payload = {
+    branch,
+    focus: normalizeRelPath(subfolder),
+  };
+  fs.writeFileSync(file, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+  return file;
 }

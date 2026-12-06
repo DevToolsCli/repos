@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadAutoConfig, runNpmScripts } from './auto.ts';
 import { gitPathFor } from './config.ts';
-import { gh, git, gitOut, openInBrowser } from './exec.ts';
+import { gh, git, gitOut, openInBrowser, runCommandAsync } from './exec.ts';
 import { loadState, saveState, updateWorkspace } from './state.ts';
-import { EXIT_ERROR, GytError, PrCacheEntry, WorkspaceContext } from './types.ts';
+import { EXIT_ERROR, ReposError, PrCacheEntry, WorkspaceContext } from './types.ts';
 
 export function prCacheFilePath(repoDir: string): string | null {
   return gitPathFor(repoDir, 'rama-prs.json');
@@ -42,7 +42,7 @@ export function resolveBodyText(body?: string, bodyFile?: string): string | unde
   if (bodyFile) {
     const resolved = path.resolve(bodyFile);
     if (!fs.existsSync(resolved)) {
-      throw new GytError(`No existe el archivo de descripcion: ${bodyFile}`, EXIT_ERROR, 'BODY_FILE_NOT_FOUND');
+      throw new ReposError(`No existe el archivo de descripcion: ${bodyFile}`, EXIT_ERROR, 'BODY_FILE_NOT_FOUND');
     }
     return fs.readFileSync(resolved, 'utf8');
   }
@@ -108,7 +108,7 @@ export function createPr(repoDir: string, opts: CreatePrOptions): PrCacheEntry {
 
   const res = gh(repoDir, args, { nonInteractive: opts.nonInteractive });
   if (!res.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudo crear el PR con gh: ${(res.stderr || res.stdout).trim()}`,
       EXIT_ERROR,
       'PR_CREATE_FAILED'
@@ -161,7 +161,7 @@ export function editPr(repoDir: string, opts: EditPrOptions): PrCacheEntry {
   if (!target) {
     const existing = resolveBranchPr(repoDir, branch, opts.nonInteractive);
     if (!existing?.id) {
-      throw new GytError(`No se encontro un PR asociado a la rama "${branch}".`, EXIT_ERROR, 'PR_NOT_FOUND');
+      throw new ReposError(`No se encontro un PR asociado a la rama "${branch}".`, EXIT_ERROR, 'PR_NOT_FOUND');
     }
     target = String(existing.id);
   }
@@ -193,7 +193,7 @@ export function editPr(repoDir: string, opts: EditPrOptions): PrCacheEntry {
   if (hasEdits) {
     const r = gh(repoDir, editArgs, { nonInteractive: opts.nonInteractive });
     if (!r.ok) {
-      throw new GytError(`No se pudo editar el PR #${target}: ${(r.stderr || r.stdout).trim()}`, EXIT_ERROR);
+      throw new ReposError(`No se pudo editar el PR #${target}: ${(r.stderr || r.stdout).trim()}`, EXIT_ERROR);
     }
   }
 
@@ -227,7 +227,7 @@ export interface FullPrView {
 
 export function viewPr(repoDir: string, target?: string, nonInteractive = true): FullPrView {
   const ref = target || gitOut(repoDir, ['branch', '--show-current']);
-  if (!ref) throw new GytError('No se pudo determinar el PR o rama actual.', EXIT_ERROR, 'NO_BRANCH');
+  if (!ref) throw new ReposError('No se pudo determinar el PR o rama actual.', EXIT_ERROR, 'NO_BRANCH');
   const r = gh(
     repoDir,
     [
@@ -240,7 +240,7 @@ export function viewPr(repoDir: string, target?: string, nonInteractive = true):
     { nonInteractive }
   );
   if (!r.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se encontro un PR para "${ref}": ${(r.stderr || r.stdout).trim()}`,
       EXIT_ERROR,
       'PR_NOT_FOUND'
@@ -411,7 +411,7 @@ export function analyzePrFeedback(pr: FullPrView): PrFeedbackAnalysis {
 export function getGhLogin(repoDir: string, nonInteractive = true): string {
   const meRes = gh(repoDir, ['api', 'user', '--jq', '.login'], { nonInteractive });
   if (!meRes.ok || !meRes.stdout.trim()) {
-    throw new GytError(
+    throw new ReposError(
       'No se pudo obtener tu usuario de GitHub CLI (verifica "gh auth status").',
       EXIT_ERROR,
       'GH_AUTH_REQUIRED'
@@ -438,7 +438,7 @@ export function listAssignedPrs(repoDir: string, nonInteractive = true): { me: s
     { nonInteractive }
   );
   if (!listRes.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudieron listar las Pull Requests con gh: ${(listRes.stderr || listRes.stdout).trim()}`,
       EXIT_ERROR,
       'GH_PR_LIST_FAILED'
@@ -481,7 +481,7 @@ export function listReturnedPrs(repoDir: string, nonInteractive = true): { me: s
     { nonInteractive }
   );
   if (!listRes.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudieron listar las Pull Requests con gh: ${(listRes.stderr || listRes.stdout).trim()}`,
       EXIT_ERROR,
       'GH_PR_LIST_FAILED'
@@ -521,7 +521,7 @@ export function integratePr(
   if (pr.isDraft) {
     const readyRes = gh(repoDir, ['pr', 'ready', num], { nonInteractive });
     if (!readyRes.ok) {
-      throw new GytError(
+      throw new ReposError(
         `No se pudo pasar el PR #${num} a listo antes de integrar: ${(readyRes.stderr || readyRes.stdout).trim()}`,
         EXIT_ERROR
       );
@@ -541,7 +541,7 @@ export function integratePr(
     if (checkoutArgs) {
       const ck = git(repoDir, checkoutArgs, { nonInteractive });
       if (!ck.ok) {
-        throw new GytError(
+        throw new ReposError(
           `No se pudo cambiar de "${head}" a "${base}" antes de integrar: ${(ck.stderr || ck.stdout).trim()}`,
           EXIT_ERROR
         );
@@ -555,7 +555,7 @@ export function integratePr(
     { nonInteractive }
   );
   if (!mergeRes.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudo integrar el PR #${num}: ${(mergeRes.stderr || mergeRes.stdout).trim()}`,
       EXIT_ERROR,
       'PR_MERGE_FAILED'
@@ -616,7 +616,7 @@ export function returnPr(
   if (!revRes.ok) {
     const commentRes = gh(repoDir, ['pr', 'comment', num, '--body', taggedBody], { nonInteractive });
     if (!commentRes.ok) {
-      throw new GytError(
+      throw new ReposError(
         `No se pudo registrar el comentario de devolucion en PR #${num}: ${(commentRes.stderr || revRes.stderr).trim()}`,
         EXIT_ERROR
       );
@@ -661,7 +661,7 @@ export function rejectPr(
 
   const closeRes = gh(repoDir, ['pr', 'close', num, '--comment', commentText], { nonInteractive });
   if (!closeRes.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudo cerrar el PR #${num}: ${(closeRes.stderr || closeRes.stdout).trim()}`,
       EXIT_ERROR
     );
@@ -694,7 +694,7 @@ export function resumeReturnedPr(
   if (pr.state === 'CLOSED') {
     const reopenRes = gh(repoDir, ['pr', 'reopen', num], { nonInteractive });
     if (!reopenRes.ok) {
-      throw new GytError(
+      throw new ReposError(
         `No se pudo reabrir el PR #${num}: ${(reopenRes.stderr || reopenRes.stdout).trim()}`,
         EXIT_ERROR
       );
@@ -761,10 +761,10 @@ export function requestPrReview(
   const nonInteractive = opts.nonInteractive ?? true;
   const branch = gitOut(repoDir, ['branch', '--show-current']);
   if (!branch) {
-    throw new GytError('El HEAD esta desacoplado (detached). Cambia a una rama antes de pedir review.', EXIT_ERROR);
+    throw new ReposError('El HEAD esta desacoplado (detached). Cambia a una rama antes de pedir review.', EXIT_ERROR);
   }
   if (ctx.config.protectedBranches.includes(branch)) {
-    throw new GytError(
+    throw new ReposError(
       `Estas en la rama protegida "${branch}". Cambia a la rama del PR antes de pedir review.`,
       EXIT_ERROR
     );
@@ -772,10 +772,10 @@ export function requestPrReview(
 
   const pr = resolveBranchPr(repoDir, branch, nonInteractive);
   if (!pr?.id) {
-    throw new GytError(`No se encontro un PR asociado a la rama "${branch}".`, EXIT_ERROR, 'PR_NOT_FOUND');
+    throw new ReposError(`No se encontro un PR asociado a la rama "${branch}".`, EXIT_ERROR, 'PR_NOT_FOUND');
   }
   if (pr.state && pr.state !== 'OPEN') {
-    throw new GytError(`El PR #${pr.id} de la rama "${branch}" no esta abierto (estado: ${pr.state}).`, EXIT_ERROR);
+    throw new ReposError(`El PR #${pr.id} de la rama "${branch}" no esta abierto (estado: ${pr.state}).`, EXIT_ERROR);
   }
 
   if (!opts.noHooks) {
@@ -844,10 +844,108 @@ export function requestPrReview(
     };
   }
 
-  throw new GytError(
+  throw new ReposError(
     `No se pudo modificar el PR #${pr.id}: ${(editRes.stderr || editRes.stdout).trim()}`,
     EXIT_ERROR
   );
 }
 
 export { openInBrowser };
+
+export interface PendingPrCountsResult {
+  /** Map from lowercase repo name -> count of open ready PRs assigned/review-requested to @me */
+  counts: Record<string, number>;
+  total: number;
+}
+
+export async function fetchPendingPrCountsByRepoAsync(
+  ctx: WorkspaceContext
+): Promise<PendingPrCountsResult> {
+  const ownerArgs = ctx.config.org ? ['--owner', ctx.config.org] : [];
+  const baseArgs = ['search', 'prs', '--state', 'open', '--draft=false', ...ownerArgs, '--limit', '100', '--json', 'number,repository'];
+
+  const [assignedRes, reviewRes] = await Promise.all([
+    runCommandAsync('gh', [...baseArgs, '--assignee', '@me'], { cwd: ctx.rootDir, nonInteractive: true }),
+    runCommandAsync('gh', [...baseArgs, '--review-requested', '@me'], { cwd: ctx.rootDir, nonInteractive: true }),
+  ]);
+
+  const seen = new Set<string>();
+  const counts: Record<string, number> = {};
+
+  const ingest = (stdout: string) => {
+    try {
+      const items = JSON.parse(stdout || '[]') as Array<{
+        number?: number;
+        repository?: { name?: string };
+      }>;
+      if (!Array.isArray(items)) return;
+      for (const it of items) {
+        const repoName = it?.repository?.name;
+        const num = it?.number;
+        if (!repoName || typeof num !== 'number') continue;
+        const key = `${repoName.toLowerCase()}#${num}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const repoKey = repoName.toLowerCase();
+        counts[repoKey] = (counts[repoKey] || 0) + 1;
+      }
+    } catch {
+      /* ignore parse errors */
+    }
+  };
+
+  if (assignedRes.ok) ingest(assignedRes.stdout);
+  if (reviewRes.ok) ingest(reviewRes.stdout);
+
+  return { counts, total: seen.size };
+}
+
+export interface BranchPrBadge {
+  number: number;
+  isDraft: boolean;
+  assignedToMe: boolean;
+}
+
+export async function fetchOpenPrsByBranchAsync(repoDir: string): Promise<Record<string, BranchPrBadge>> {
+  const [meRes, listRes] = await Promise.all([
+    runCommandAsync('gh', ['api', 'user', '--jq', '.login'], { cwd: repoDir, nonInteractive: true }),
+    runCommandAsync(
+      'gh',
+      ['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,headRefName,isDraft,assignees,reviewRequests'],
+      { cwd: repoDir, nonInteractive: true }
+    ),
+  ]);
+
+  if (!listRes.ok) return {};
+  const meLower = meRes.ok ? meRes.stdout.trim().toLowerCase() : '';
+  const map: Record<string, BranchPrBadge> = {};
+
+  try {
+    const items = JSON.parse(listRes.stdout || '[]') as Array<{
+      number?: number;
+      headRefName?: string;
+      isDraft?: boolean;
+      assignees?: Array<{ login?: string }>;
+      reviewRequests?: Array<{ login?: string }>;
+    }>;
+    if (!Array.isArray(items)) return {};
+    for (const p of items) {
+      if (!p?.headRefName || typeof p.number !== 'number') continue;
+      const inAssignees = Boolean(
+        meLower && (p.assignees || []).some((a) => a?.login?.toLowerCase() === meLower)
+      );
+      const inReviewers = Boolean(
+        meLower && (p.reviewRequests || []).some((r) => r?.login?.toLowerCase() === meLower)
+      );
+      map[p.headRefName] = {
+        number: p.number,
+        isDraft: Boolean(p.isDraft),
+        assignedToMe: !p.isDraft && (inAssignees || inReviewers),
+      };
+    }
+  } catch {
+    return {};
+  }
+
+  return map;
+}

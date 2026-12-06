@@ -3,17 +3,17 @@ export const EXIT_ERROR = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_CONFLICT = 3;
 
-declare const __GYT_VERSION__: string | undefined;
-export const GYT_VERSION = typeof __GYT_VERSION__ === 'string' ? __GYT_VERSION__ : '1.0.0-dev';
+declare const __REPOS_VERSION__: string | undefined;
+export const REPOS_VERSION = typeof __REPOS_VERSION__ === 'string' ? __REPOS_VERSION__ : '2.0.0-dev';
 
-export class GytError extends Error {
+export class ReposError extends Error {
   readonly exitCode: number;
   readonly code?: string;
   readonly details?: unknown;
 
   constructor(message: string, exitCode = EXIT_ERROR, code?: string, details?: unknown) {
     super(message);
-    this.name = 'GytError';
+    this.name = 'ReposError';
     this.exitCode = exitCode;
     this.code = code;
     this.details = details;
@@ -25,6 +25,8 @@ export interface CommitType {
   description: string;
 }
 
+export type FocusGuardMode = 'off' | 'warn' | 'block';
+
 export interface ReposConfig {
   org: string;
   workspaceFile: string;
@@ -33,6 +35,7 @@ export interface ReposConfig {
   editor: string;
   protectedBranches: string[];
   ignoreFiles: Record<string, string[]>;
+  focusGuard: FocusGuardMode;
   commit: {
     separator: string;
     types: CommitType[];
@@ -84,8 +87,24 @@ export interface LocalState {
   orgMeta?: OrgRootMeta;
 }
 
-export interface GytRepoConfig {
+export type RepoStack = 'auto' | 'nx' | 'none';
+
+export interface RepoStackOption {
+  key: RepoStack;
+  label: string;
+  desc: string;
+}
+
+export const REPO_STACK_OPTIONS: RepoStackOption[] = [
+  { key: 'auto', label: 'auto', desc: 'Detección automática según archivos del repo (por defecto)' },
+  { key: 'nx', label: 'nx', desc: 'Monorepo Nx (auto-install silencioso en raíz al cambiar módulos)' },
+  { key: 'none', label: 'none', desc: 'Ninguno (desactiva detección y comportamientos automáticos de stack)' },
+];
+
+export interface RepoPinsConfig {
+  stack?: RepoStack;
   focusPins: string[];
+  toPins: string[];
 }
 
 export interface BranchInfo {
@@ -130,7 +149,10 @@ export interface RuntimeOptions {
 
 export function isTtyAvailable(opts?: Partial<RuntimeOptions>): boolean {
   if (opts?.nonInteractive) return false;
-  if (process.env.GYT_NON_INTERACTIVE === '1' || process.env.GYT_NON_INTERACTIVE === 'true') {
+  if (
+    process.env.REPOS_NON_INTERACTIVE === '1' ||
+    process.env.REPOS_NON_INTERACTIVE === 'true'
+  ) {
     return false;
   }
   return Boolean(process.stdin.isTTY && process.stdout.isTTY);

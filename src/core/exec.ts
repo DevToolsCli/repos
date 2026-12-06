@@ -60,6 +60,36 @@ export function gh(cwd: string, args: string[], opts: Omit<ExecOptions, 'cwd'> =
   return runCommand('gh', args, { ...opts, cwd });
 }
 
+export function runCommandAsync(
+  cmd: string,
+  args: string[],
+  opts: ExecOptions = {}
+): Promise<ExecResult> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, {
+      cwd: opts.cwd,
+      env: buildEnv(opts),
+      shell: opts.shell ?? false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    child.on('error', (error) => {
+      resolve({ status: 1, ok: false, stdout, stderr, error });
+    });
+    child.on('close', (code) => {
+      const status = code === null ? 1 : code;
+      resolve({ status, ok: status === 0, stdout, stderr });
+    });
+  });
+}
+
 export function gitAsync(
   cwd: string,
   args: string[],
@@ -112,6 +142,17 @@ export function openInEditor(editor: string, cwd: string, targets: string[], det
     return { status: 0, ok: true, stdout: '', stderr: '' };
   }
   return runCommand(editor, quoted, { cwd, shell: IS_WIN });
+}
+
+export function writeCdTarget(dir: string): boolean {
+  const cdFile = process.env.REPOS_CD_FILE;
+  if (!cdFile) return false;
+  try {
+    fs.writeFileSync(cdFile, dir + '\n', 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function openInteractiveShell(dir: string): ExecResult {

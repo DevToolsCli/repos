@@ -4,6 +4,7 @@ import {
   applyConflictResolution,
   executeCommitAndPush,
   fileHasConflictMarkers,
+  findOutOfFocusFiles,
   getUnmergedFiles,
   listChanges,
   parseCommitMessage,
@@ -51,7 +52,7 @@ export const ConflictResolverView: React.FC<{
   const safeCursor = Math.min(cursor, Math.max(0, options.length - 1));
 
   useInput((input, key) => {
-    if (key.escape || (key.ctrl && input === 'c')) {
+    if (key.escape || (key.ctrl && input === 'c') || input === 'q' || input === 'Q') {
       applyConflictResolution(repoDir, conflict, 'abort');
       onResolved(false);
       exit();
@@ -90,6 +91,7 @@ export const ConflictResolverView: React.FC<{
     }
   });
 
+  const displayFiles = unmerged.length ? unmerged : withMarkers;
   return (
     <Box flexDirection="column">
       <HeaderBar
@@ -97,9 +99,19 @@ export const ConflictResolverView: React.FC<{
         meta={`${unmerged.length} sin fusionar · ${withMarkers.length} con <<<<<<<`}
         color="yellow"
       />
-      <Text dimColor>
-        {trunc((unmerged.length ? unmerged : withMarkers).slice(0, 4).join(', ') || 'Todos editados ✓', cols)}
-      </Text>
+      {displayFiles.length === 0 ? (
+        <Text color="green">  • Todos los archivos en conflicto fueron editados ✓</Text>
+      ) : (
+        displayFiles.slice(0, 4).map((f) => {
+          const hasMark = withMarkers.includes(f);
+          return (
+            <Text key={f} color={hasMark ? 'red' : 'green'}>
+              {trunc(`  • ${f} ${hasMark ? '(con marcadores <<<<<<<)' : '(sin marcadores ✓)'}`, cols)}
+            </Text>
+          );
+        })
+      )}
+      {displayFiles.length > 4 ? <Text dimColor>  ... y {displayFiles.length - 4} archivo(s) mas</Text> : null}
       <Divider />
       {options.map((o, idx) => (
         <Text key={o.id} bold={idx === safeCursor} color={idx === safeCursor ? 'cyan' : undefined}>
@@ -143,7 +155,7 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
   const initType = parsedInit?.kind === 'missing_description' ? parsedInit.type : '';
   const initDesc = parsedInit?.kind === 'missing_type' ? parsedInit.rawText : '';
 
-  const [step, setStep] = useState<'protected' | 'pulling' | 'conflict' | 'type' | 'desc' | 'committing'>(
+  const [step, setStep] = useState<'protected' | 'pulling' | 'conflict' | 'type' | 'desc' | 'confirm' | 'committing'>(
     isProtected ? 'protected' : 'pulling'
   );
   const [conflict, setConflict] = useState<PullConflictContext | null>(null);
@@ -151,6 +163,7 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
   const [typeCursor, setTypeCursor] = useState(0);
   const [typeFilter, setTypeFilter] = useState('');
   const [desc, setDesc] = useState(initDesc);
+  const [pendingFinalMsg, setPendingFinalMsg] = useState('');
   const [status, setStatus] = useState('');
   const { cols, listRows } = useViewport(6);
 
@@ -158,6 +171,12 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
     () => partitionChangesForBranch(ctx, repoDir, repoName, listChanges(repoDir), branch),
     [ctx, repoDir, repoName, branch, step]
   );
+
+  const focusWarn = useMemo(() => {
+    if (ctx.config.focusGuard !== 'warn') return null;
+    const res = findOutOfFocusFiles(ctx, repoName, branch, changesInfo.allowed);
+    return res.focus && res.outside.length ? res : null;
+  }, [ctx, repoName, branch, changesInfo.allowed]);
 
   const filteredTypes = useMemo(() => {
     const f = typeFilter.toLowerCase();
@@ -235,7 +254,8 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
         if (!chosen) return;
         setSelectedType(chosen.type);
         if (desc.trim()) {
-          finishCommit(`${chosen.type}${ctx.config.commit.separator}${desc.trim()}`);
+          setPendingFinalMsg(`${chosen.type}${ctx.config.commit.separator}${desc.trim()}`);
+          setStep('confirm');
         } else {
           setStep('desc');
         }
@@ -281,7 +301,7 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
   if (step === 'pulling' || step === 'committing') {
     return (
       <Box flexDirection="column">
-        <HeaderBar title={`gyt commit · ${repoName} (${branch})`} />
+        <HeaderBar title={`repos commit · ${repoName} (${branch})`} />
         <Text color="cyan">
           ⏳ {step === 'pulling' ? 'Sincronizando rama base (auto-pull)...' : 'Ejecutando hooks, commit y push...'}
         </Text>
@@ -318,7 +338,7 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
     const win = sliceWindow(filteredTypes, safeIdx, listRows);
     return (
       <Box flexDirection="column">
-        <HeaderBar title={`gyt commit · ${repoName} (${branch})`} meta={meta} />
+        <HeaderBar title={`repos commit · ${repoName} (${branch})`} meta={meta} />
         <Text dimColor>
           {desc ? `Texto: "${desc}" · ` : ''}Filtro tipo: {typeFilter || '(escribe)'}
         </Text>
@@ -336,13 +356,62 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
     );
   }
 
+  if (step === 'confirm') {
+    const filePreview = changesInfo.allowed
+      .slice(0, 4)
+      .map((c) => `${c.status} ${c.file}`)
+      .join(', ');
+    const lines = [
+      `  Mensaje: ${pendingFinalMsg}`,
+      `  Archivos (${changesInfo.allowed.length}): ${filePreview}${changesInfo.allowed.length > 4 ? ` (+${changesInfo.allowed.length - 4})` : ''}`,
+      ...(changesInfo.ignored.length
+        ? [`  ℹ Omitidos por ignoreFiles: ${changesInfo.ignored.map((i) => i.file).join(', ')}`]
+        : []),
+      ...(focusWarn
+        ? [
+            `  ⚠ ${focusWarn.outside.length} archivo(s) fuera del focus "${focusWarn.focus}": ${focusWarn.outside
+              .slice(0, 3)
+              .map((f) => f.file)
+              .join(', ')}${focusWarn.outside.length > 3 ? ` (+${focusWarn.outside.length - 3})` : ''}`,
+          ]
+        : []),
+    ];
+    return (
+      <CompactConfirm
+        title={`Confirmar commit · ${repoName} (${branch})`}
+        lines={lines}
+        confirmLabel="Commit y push"
+        danger={false}
+        onResult={(ok) => {
+          if (!ok) {
+            onDone('Commit cancelado.');
+            exit();
+          } else {
+            finishCommit(pendingFinalMsg);
+          }
+        }}
+      />
+    );
+  }
+
   const prefix = `${selectedType}${ctx.config.commit.separator}`;
   return (
     <Box flexDirection="column">
-      <HeaderBar title={`gyt commit · ${repoName} (${branch})`} meta={meta} />
+      <HeaderBar title={`repos commit · ${repoName} (${branch})`} meta={meta} />
       {changesInfo.ignored.length > 0 ? (
         <Text color="yellow">
           {trunc(`ℹ Omitidos por ignoreFiles: ${changesInfo.ignored.map((i) => i.file).join(', ')}`, cols)}
+        </Text>
+      ) : null}
+      {focusWarn ? (
+        <Text color="yellow">
+          {trunc(
+            `⚠ ${focusWarn.outside.length} archivo(s) fuera del focus "${focusWarn.focus}": ${focusWarn.outside
+              .slice(0, 3)
+              .map((f) => f.file)
+              .join(', ')}`,
+            cols
+          )}
         </Text>
       ) : null}
       <Text dimColor>
@@ -366,10 +435,11 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
             setStatus('Escribe una descripcion para el commit.');
             return;
           }
-          finishCommit(`${prefix}${desc.trim()}`);
+          setPendingFinalMsg(`${prefix}${desc.trim()}`);
+          setStep('confirm');
         }}
       />
-      <FooterBar status={status} hint="enter confirmar y subir · esc cancelar" />
+      <FooterBar status={status} hint="enter continuar a preview · esc cancelar" />
     </Box>
   );
 };

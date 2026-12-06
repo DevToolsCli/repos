@@ -1,4 +1,4 @@
-import { EXIT_ERROR, EXIT_USAGE, GytError, RuntimeOptions, WorkspaceContext } from '../core/types.ts';
+import { EXIT_ERROR, EXIT_USAGE, ReposError, RuntimeOptions, WorkspaceContext } from '../core/types.ts';
 
 const useColor = () => Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
 
@@ -23,10 +23,10 @@ export function emitOutput(opts: RuntimeOptions, data: unknown, humanText?: stri
 }
 
 export function emitError(opts: Partial<RuntimeOptions>, err: unknown): number {
-  const gytErr =
-    err instanceof GytError
+  const reposErr =
+    err instanceof ReposError
       ? err
-      : new GytError(err instanceof Error ? err.message : String(err), EXIT_ERROR);
+      : new ReposError(err instanceof Error ? err.message : String(err), EXIT_ERROR);
 
   if (opts.json) {
     console.error(
@@ -34,10 +34,10 @@ export function emitError(opts: Partial<RuntimeOptions>, err: unknown): number {
         {
           ok: false,
           error: {
-            code: gytErr.code || 'ERROR',
-            message: gytErr.message,
-            exitCode: gytErr.exitCode,
-            ...(gytErr.details !== undefined ? { details: gytErr.details } : {}),
+            code: reposErr.code || 'ERROR',
+            message: reposErr.message,
+            exitCode: reposErr.exitCode,
+            ...(reposErr.details !== undefined ? { details: reposErr.details } : {}),
           },
         },
         null,
@@ -45,22 +45,22 @@ export function emitError(opts: Partial<RuntimeOptions>, err: unknown): number {
       )
     );
   } else {
-    console.error(fmt.red(`Error: ${gytErr.message}`));
+    console.error(fmt.red(`Error: ${reposErr.message}`));
   }
-  return gytErr.exitCode;
+  return reposErr.exitCode;
 }
 
 export function requireRepo(ctx: WorkspaceContext): { repoDir: string; repoName: string } {
   if (!ctx.repoDir || !ctx.repoName) {
-    throw new GytError('No estas dentro de un repositorio git.', EXIT_USAGE, 'NOT_A_GIT_REPO');
+    throw new ReposError('No estas dentro de un repositorio git.', EXIT_USAGE, 'NOT_A_GIT_REPO');
   }
   return { repoDir: ctx.repoDir, repoName: ctx.repoName };
 }
 
 export function requireOrg(ctx: WorkspaceContext): string {
   if (!ctx.config.org) {
-    throw new GytError(
-      'No se pudo detectar la organizacion de GitHub. Pasa --org <org> o ejecuta "gyt init".',
+    throw new ReposError(
+      'No se pudo detectar la organizacion de GitHub. Pasa --org <org> o ejecuta "repos init".',
       EXIT_USAGE,
       'MISSING_ORG'
     );

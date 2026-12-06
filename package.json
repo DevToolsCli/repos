@@ -1,10 +1,10 @@
 {
-  "name": "gyt",
-  "version": "1.0.0",
+  "name": "repos",
+  "version": "2.0.0",
   "description": "Multi-repo and branch/PR workflow CLI with compact Ink TUI and full non-TTY support",
   "type": "module",
   "bin": {
-    "gyt": "./dist/gyt"
+    "repos": "./dist/repos"
   },
   "scripts": {
     "dev": "bun run src/index.tsx",

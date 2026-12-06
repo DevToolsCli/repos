@@ -38,6 +38,7 @@ export interface DoctorFixAction {
   label: string;
   note: string;
   needsInput?: 'branchName' | 'originUrl' | 'identity';
+  needsShell?: boolean;
   dangerous?: boolean;
   headlessSafe: boolean;
   run: (input?: Record<string, string>) => { ok: boolean; message: string };
@@ -266,7 +267,7 @@ export function diagnoseRepository(
       code: 'SENSITIVE_FILES_IN_WORKTREE',
       severity: 'warn',
       title: `${sensitiveFiles.length} archivo(s) sensible(s) sin ignorar`,
-      explanation: `Bloquearan gyt commit: ${sensitiveFiles.join(', ')}`,
+      explanation: `Bloquearan repos commit: ${sensitiveFiles.join(', ')}`,
       data: { sensitiveFiles },
     });
   }
@@ -344,7 +345,7 @@ export function diagnoseRepository(
         explanation:
           prInfo.state === 'MERGED'
             ? 'Vuelve a la rama base y limpia esta rama.'
-            : 'Usa "gyt pr returned" para reabrirlo o cambia de rama.',
+            : 'Usa "repos pr returned" para reabrirlo o cambia de rama.',
         data: { branch, prInfo },
       });
     }
@@ -457,6 +458,22 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
             return { ok: true, message: `Identidad configurada: ${finalName} <${finalEmail}>` };
           },
         });
+        actions.push({
+          id: 'identity:manual',
+          issueCode: iss.code,
+          label: 'Ingresar nombre y correo manualmente',
+          note: 'Guarda user.name y user.email en este repo',
+          needsInput: 'identity',
+          headlessSafe: false,
+          run: (inp) => {
+            const n = (inp?.name || '').trim();
+            const em = (inp?.email || '').trim();
+            if (!n || !em) return { ok: false, message: 'Nombre y correo son obligatorios.' };
+            git(repoDir, ['config', 'user.name', n]);
+            git(repoDir, ['config', 'user.email', em]);
+            return { ok: true, message: `Configurado en ${report.repoName}: ${n} <${em}>` };
+          },
+        });
         break;
 
       case 'CONFLICTS_OR_ONGOING_OP': {
@@ -492,6 +509,38 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
             },
           });
         }
+        if (unmerged.length) {
+          actions.push({
+            id: 'conflict:ours',
+            issueCode: iss.code,
+            label: 'Conservar TODOS mis cambios locales (--ours)',
+            note: 'Descarta lineas entrantes en conflictos',
+            dangerous: true,
+            headlessSafe: false,
+            run: () => {
+              for (const f of unmerged) {
+                git(repoDir, ['checkout', '--ours', '--', f]);
+                git(repoDir, ['add', '--', f]);
+              }
+              return { ok: true, message: 'Conflictos marcados con --ours.' };
+            },
+          });
+          actions.push({
+            id: 'conflict:theirs',
+            issueCode: iss.code,
+            label: 'Aceptar TODOS los cambios entrantes (--theirs)',
+            note: 'Sobrescribe conflictos con version entrante',
+            dangerous: true,
+            headlessSafe: false,
+            run: () => {
+              for (const f of unmerged) {
+                git(repoDir, ['checkout', '--theirs', '--', f]);
+                git(repoDir, ['add', '--', f]);
+              }
+              return { ok: true, message: 'Conflictos marcados con --theirs.' };
+            },
+          });
+        }
         if (ongoing) {
           actions.push({
             id: 'conflict:abort',
@@ -509,6 +558,23 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
       }
 
       case 'DETACHED_HEAD':
+        actions.push({
+          id: 'detached:new-branch',
+          issueCode: iss.code,
+          label: 'Crear rama nueva desde esta posicion (conservar commits)',
+          note: 'git checkout -b <nueva-rama>',
+          needsInput: 'branchName',
+          headlessSafe: false,
+          run: (inp) => {
+            const name = (inp?.branchName || '').trim();
+            if (!name || !git(repoDir, ['check-ref-format', '--branch', name]).ok) {
+              return { ok: false, message: `"${name}" no es un nombre de rama valido.` };
+            }
+            const r = git(repoDir, ['checkout', '-b', name], { nonInteractive: true });
+            try { updateWorkspace(ctx); } catch { /* ignore */ }
+            return { ok: r.ok, message: r.ok ? `Rama "${name}" creada.` : r.stderr.trim() };
+          },
+        });
         actions.push({
           id: 'detached:base',
           issueCode: iss.code,
@@ -569,12 +635,59 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
             },
           });
         }
+        actions.push({
+          id: 'origin:manual',
+          issueCode: iss.code,
+          label: 'Ingresar URL del remoto origin manualmente',
+          note: 'git remote add origin <url>',
+          needsInput: 'originUrl',
+          headlessSafe: false,
+          run: (inp) => {
+            const url = (inp?.originUrl || '').trim();
+            if (!url) return { ok: false, message: 'URL vacia.' };
+            const r = git(repoDir, ['remote', 'add', 'origin', url]);
+            return { ok: r.ok, message: r.ok ? `origin configurado: ${url}` : r.stderr.trim() };
+          },
+        });
+        if (ctx.config.org) {
+          actions.push({
+            id: 'origin:create-gh',
+            issueCode: iss.code,
+            label: `Crear repo "${ctx.config.org}/${report.repoName}" en GitHub (privado) y enlazar`,
+            note: 'gh repo create --private --source=. --push',
+            dangerous: true,
+            headlessSafe: false,
+            run: () => {
+              const r = gh(
+                repoDir,
+                ['repo', 'create', `${ctx.config.org}/${report.repoName}`, '--private', '--source=.', '--remote=origin', '--push'],
+                { nonInteractive: true }
+              );
+              return { ok: r.ok, message: r.ok ? 'Repo creado y enlazado.' : (r.stderr || r.stdout).trim() };
+            },
+          });
+        }
         break;
       }
 
+      case 'AUTH_MISSING_OR_EXPIRED':
+      case 'GH_CLI_NOT_AUTHENTICATED':
       case 'SSH_AUTH_ERROR': {
+        actions.push({
+          id: 'auth:gh-login',
+          issueCode: iss.code,
+          label: 'Iniciar sesion en GitHub CLI + configurar Git (gh auth login)',
+          note: 'Abre el flujo oficial de autenticacion',
+          needsShell: true,
+          headlessSafe: false,
+          run: () => {
+            const l = gh(repoDir, ['auth', 'login'], { stdio: 'inherit' });
+            gh(repoDir, ['auth', 'setup-git'], { stdio: 'inherit' });
+            return { ok: l.ok, message: l.ok ? 'Sesion iniciada en gh.' : 'gh auth login fallo.' };
+          },
+        });
         const originUrl = String(d.originUrl || '');
-        if (originUrl.startsWith('git@github.com:')) {
+        if (iss.code === 'SSH_AUTH_ERROR' && originUrl.startsWith('git@github.com:')) {
           actions.push({
             id: 'auth:ssh-to-https',
             issueCode: iss.code,
@@ -591,6 +704,54 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
         }
         break;
       }
+
+      case 'PERMISSION_DENIED':
+      case 'READ_ONLY_PERMISSION':
+        actions.push({
+          id: 'auth:gh-switch',
+          issueCode: iss.code,
+          label: 'Cambiar de cuenta en GitHub CLI (gh auth switch / login)',
+          note: 'Cambia a una cuenta con permisos de escritura',
+          needsShell: true,
+          headlessSafe: false,
+          run: () => {
+            const sw = gh(repoDir, ['auth', 'switch'], { stdio: 'inherit' });
+            if (!sw.ok) gh(repoDir, ['auth', 'login'], { stdio: 'inherit' });
+            gh(repoDir, ['auth', 'setup-git'], { stdio: 'inherit' });
+            return { ok: true, message: 'Cuenta de GitHub actualizada.' };
+          },
+        });
+        break;
+
+      case 'REMOTE_REPO_NOT_FOUND':
+        actions.push({
+          id: 'remote:set-url',
+          issueCode: iss.code,
+          label: 'Corregir / cambiar URL del remoto origin',
+          note: `Actual: ${String(d.originUrl || '')}`,
+          needsInput: 'originUrl',
+          headlessSafe: false,
+          run: (inp) => {
+            const url = (inp?.originUrl || '').trim();
+            if (!url) return { ok: false, message: 'URL vacia.' };
+            const r = git(repoDir, ['remote', 'set-url', 'origin', url]);
+            return { ok: r.ok, message: r.ok ? `origin actualizado a ${url}` : r.stderr.trim() };
+          },
+        });
+        actions.push({
+          id: 'auth:gh-login',
+          issueCode: iss.code,
+          label: 'Cambiar o verificar cuenta de GitHub (gh auth login)',
+          note: 'Si el repo es privado verifica permisos',
+          needsShell: true,
+          headlessSafe: false,
+          run: () => {
+            const l = gh(repoDir, ['auth', 'login'], { stdio: 'inherit' });
+            gh(repoDir, ['auth', 'setup-git'], { stdio: 'inherit' });
+            return { ok: l.ok, message: l.ok ? 'Sesion actualizada.' : 'gh auth login fallo.' };
+          },
+        });
+        break;
 
       case 'BRANCH_NO_UPSTREAM_REMOTE_EXISTS':
         actions.push({
@@ -631,9 +792,9 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
           headlessSafe: true,
           run: () => {
             const dirty = Boolean(d.dirty);
-            if (dirty) git(repoDir, ['stash', 'push', '-u', '-m', 'gyt-doctor-autostash'], { nonInteractive: true });
+            if (dirty) git(repoDir, ['stash', 'push', '-u', '-m', 'repos-doctor-autostash'], { nonInteractive: true });
             const p = git(repoDir, ['pull', '--rebase', 'origin', branch], { nonInteractive: true });
-            if (!p.ok) return { ok: false, message: 'Conflictos en rebase; ejecuta gyt doctor de nuevo.' };
+            if (!p.ok) return { ok: false, message: 'Conflictos en rebase; ejecuta repos doctor de nuevo.' };
             const ps = git(repoDir, ['push', '-u', 'origin', branch], { nonInteractive: true });
             if (dirty) git(repoDir, ['stash', 'pop']);
             return { ok: ps.ok, message: ps.ok ? 'Rebase y push completados.' : (ps.stderr || ps.stdout).trim() };
@@ -647,9 +808,49 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
           headlessSafe: true,
           run: () => {
             const p = git(repoDir, ['pull', '--no-rebase', 'origin', branch], { nonInteractive: true });
-            if (!p.ok) return { ok: false, message: 'Conflictos en merge; ejecuta gyt doctor de nuevo.' };
+            if (!p.ok) return { ok: false, message: 'Conflictos en merge; ejecuta repos doctor de nuevo.' };
             const ps = git(repoDir, ['push', '-u', 'origin', branch], { nonInteractive: true });
             return { ok: ps.ok, message: ps.ok ? 'Merge y push completados.' : (ps.stderr || ps.stdout).trim() };
+          },
+        });
+        actions.push({
+          id: 'diverged:force-lease',
+          issueCode: iss.code,
+          label: `Forzar subida segura (git push --force-with-lease origin ${branch})`,
+          note: 'Sobrescribe origin si reescribiste tu propia rama',
+          dangerous: true,
+          headlessSafe: false,
+          run: () => {
+            const ps = git(repoDir, ['push', '--force-with-lease', 'origin', branch], { nonInteractive: true });
+            return { ok: ps.ok, message: ps.ok ? `Force-with-lease en origin/${branch} completado.` : (ps.stderr || ps.stdout).trim() };
+          },
+        });
+        break;
+
+      case 'PUSH_PROTECTED_BRANCH':
+        actions.push({
+          id: 'protected:move-to-branch',
+          issueCode: iss.code,
+          label: `Mover commits locales a una rama nueva y restaurar "${branch}"`,
+          note: `Resetea "${branch}" a origin/${branch} y sube tus commits en nueva rama`,
+          needsInput: 'branchName',
+          headlessSafe: false,
+          run: (inp) => {
+            const target = (inp?.branchName || '').trim();
+            if (!target || !git(repoDir, ['check-ref-format', '--branch', target]).ok) {
+              return { ok: false, message: `"${target}" no es un nombre de rama valido.` };
+            }
+            if (!git(repoDir, ['branch', target, 'HEAD']).ok) return { ok: false, message: `No se pudo crear "${target}".` };
+            git(repoDir, ['reset', '--hard', `origin/${branch}`]);
+            git(repoDir, ['checkout', target]);
+            const ps = git(repoDir, ['push', '-u', 'origin', target], { nonInteractive: true });
+            try { updateWorkspace(ctx); } catch { /* ignore */ }
+            return {
+              ok: ps.ok,
+              message: ps.ok
+                ? `Commits movidos a "${target}" y "${branch}" restaurada.`
+                : (ps.stderr || ps.stdout).trim(),
+            };
           },
         });
         break;
@@ -658,12 +859,12 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
         actions.push({
           id: 'behind:pull',
           issueCode: iss.code,
-          label: d.dirty ? 'Auto-stash + pull --rebase + stash pop' : 'Actualizar rama (gyt pull)',
+          label: d.dirty ? 'Auto-stash + pull --rebase + stash pop' : 'Actualizar rama (repos pull)',
           note: d.dirty ? 'Protege cambios locales' : 'Descarga commits nuevos',
           headlessSafe: true,
           run: () => {
             if (d.dirty) {
-              const st = git(repoDir, ['stash', 'push', '-u', '-m', 'gyt-doctor-autostash'], { nonInteractive: true });
+              const st = git(repoDir, ['stash', 'push', '-u', '-m', 'repos-doctor-autostash'], { nonInteractive: true });
               if (!st.ok) return { ok: false, message: st.stderr.trim() };
               const p = git(repoDir, ['pull', '--rebase', 'origin', branch], { nonInteractive: true });
               if (p.ok) git(repoDir, ['stash', 'pop']);
@@ -737,6 +938,33 @@ export function buildFixActionsForReport(ctx: WorkspaceContext, report: Diagnosi
             return { ok: r.ok, message: r.ok ? `Commits subidos a origin/${branch}.` : (r.stderr || r.stdout).trim() };
           },
         });
+        if (branch && ctx.config.protectedBranches.includes(branch)) {
+          actions.push({
+            id: 'protected:move-to-branch',
+            issueCode: iss.code,
+            label: `Mover estos commits a una rama nueva y restaurar "${branch}"`,
+            note: `Ideal si hiciste commit por accidente en "${branch}"`,
+            needsInput: 'branchName',
+            headlessSafe: false,
+            run: (inp) => {
+              const target = (inp?.branchName || '').trim();
+              if (!target || !git(repoDir, ['check-ref-format', '--branch', target]).ok) {
+                return { ok: false, message: `"${target}" no es un nombre de rama valido.` };
+              }
+              if (!git(repoDir, ['branch', target, 'HEAD']).ok) return { ok: false, message: `No se pudo crear "${target}".` };
+              git(repoDir, ['reset', '--hard', `origin/${branch}`]);
+              git(repoDir, ['checkout', target]);
+              const ps = git(repoDir, ['push', '-u', 'origin', target], { nonInteractive: true });
+              try { updateWorkspace(ctx); } catch { /* ignore */ }
+              return {
+                ok: ps.ok,
+                message: ps.ok
+                  ? `Commits movidos a "${target}" y "${branch}" restaurada.`
+                  : (ps.stderr || ps.stdout).trim(),
+              };
+            },
+          });
+        }
         break;
     }
   }

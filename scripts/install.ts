@@ -6,13 +6,13 @@ import path from 'node:path';
 
 const isWin = process.platform === 'win32';
 const rootDir = path.resolve(import.meta.dir, '..');
-const binName = isWin ? 'gyt.exe' : 'gyt';
+const binName = isWin ? 'repos.exe' : 'repos';
 const sourceBin = path.join(rootDir, 'dist', binName);
 
 function targetDir(): string {
   if (isWin) {
     const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(base, 'gyt', 'bin');
+    return path.join(base, 'repos', 'bin');
   }
   return path.join(os.homedir(), '.local', 'bin');
 }
@@ -85,5 +85,5 @@ if (!pathEnv.includes(path.resolve(dir))) {
     console.log(`Agrega a tu ~/.bashrc o ~/.zshrc:  export PATH="${dir}:$PATH"`);
   }
 } else {
-  console.log('Listo: ya puedes ejecutar "gyt help" desde cualquier directorio.');
+  console.log('Listo: ya puedes ejecutar "repos help" desde cualquier directorio.');
 }

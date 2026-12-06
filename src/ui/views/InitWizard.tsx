@@ -39,12 +39,12 @@ export const InitWizard: React.FC<{
   const askOptions = [
     { id: 'existing', label: `Si, ya existe un repo de unificacion en "${org || 'la org'}"` },
     { id: 'standalone', label: 'No, trabajar sin repo de unificacion (modo standalone)' },
-    { id: 'create', label: 'Crear repo de unificacion aqui (gyt init root)' },
+    { id: 'create', label: 'Crear repo de unificacion aqui (repos init root)' },
   ];
 
   useInput(
     (input, key) => {
-      if (key.escape || (key.ctrl && input === 'c')) {
+      if (key.escape || (key.ctrl && input === 'c') || ((step === 'ask-root' || step === 'link-action') && (input === 'q' || input === 'Q'))) {
         if (step === 'link-action') {
           setStep(orgRepos.length ? 'pick-repo' : 'manual-repo');
           return;
@@ -158,7 +158,7 @@ export const InitWizard: React.FC<{
   if (step === 'org') {
     return (
       <Box flexDirection="column">
-        <HeaderBar title="gyt init · Configurar organizacion" />
+        <HeaderBar title="repos init · Configurar organizacion" />
         <InlineInput
           label="Organizacion GitHub"
           value={org}
@@ -183,7 +183,7 @@ export const InitWizard: React.FC<{
   if (step === 'ask-root') {
     return (
       <Box flexDirection="column">
-        <HeaderBar title={`gyt · org: ${org}`} meta="¿Existe un repositorio de unificacion?" color="yellow" />
+        <HeaderBar title={`repos · org: ${org}`} meta="¿Existe un repositorio de unificacion?" color="yellow" />
         {askOptions.map((o, idx) => (
           <Text key={o.id} bold={idx === choice} color={idx === choice ? 'cyan' : undefined}>
             {trunc(`${idx === choice ? '❯' : ' '} ${o.label}`, cols)}

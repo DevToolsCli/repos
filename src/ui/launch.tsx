@@ -1,16 +1,65 @@
-import React from 'react';
-import { render, useApp } from 'ink';
+import React, { useEffect, useState } from 'react';
+import { Box, render, useApp, useStdout } from 'ink';
 import { PullConflictContext } from '../core/branch.ts';
+import { gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
+import { triggerNxAutoInstall } from '../core/nx.ts';
 import { openRepoTerminal } from '../core/repos.ts';
+import { focusSubfolderFor, getCurrentBranch, getRepoPath, loadState } from '../core/state.ts';
+import { checkPrerequisites, PrerequisitesReport, runGhInteractiveLogin, saveSetupRecord } from '../core/setup.ts';
 import { WorkspaceContext } from '../core/types.ts';
 import { CompactConfirm } from './components.tsx';
-import { BranchManager } from './views/BranchManager.tsx';
+import { BranchManager, BranchManagerExit } from './views/BranchManager.tsx';
 import { CommitFlowView, ConflictResolverView } from './views/CommitFlow.tsx';
-import { DoctorView } from './views/DoctorView.tsx';
-import { FocusExplorer } from './views/FocusExplorer.tsx';
+import { ConfigPanel } from './views/ConfigPanel.tsx';
+import { DoctorExit, DoctorView } from './views/DoctorView.tsx';
+import { FocusExplorer, FocusExplorerResult } from './views/FocusExplorer.tsx';
 import { InitWizard } from './views/InitWizard.tsx';
-import { PrInboxView, PrMetaPrompt, PrReturnedView, PrReviewView } from './views/PrViews.tsx';
+import { PrHubView, PrInboxView, PrMetaPrompt, PrReturnedView, PrReviewView } from './views/PrViews.tsx';
 import { DashboardExitAction, RepoDashboard } from './views/RepoDashboard.tsx';
+import { SetupView, SetupWizardExit } from './views/SetupView.tsx';
+import { ToBranchView, ToFlowExit } from './views/ToBranchView.tsx';
+
+const ENTER_ALT_SCREEN = '\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l';
+const EXIT_ALT_SCREEN = '\x1b[?25h\x1b[?1049l';
+
+let altScreenDepth = 0;
+
+function restoreTerminalOnExit(): void {
+  if (altScreenDepth > 0 && process.stdout.isTTY) {
+    altScreenDepth = 0;
+    process.stdout.write(EXIT_ALT_SCREEN);
+  }
+}
+
+process.on('exit', restoreTerminalOnExit);
+
+const FullScreenFrame: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { stdout } = useStdout();
+  const [size, setSize] = useState(() => ({
+    cols: stdout?.columns || 80,
+    rows: stdout?.rows || 24,
+  }));
+
+  useEffect(() => {
+    if (!stdout) return;
+    const onResize = () => {
+      setSize({
+        cols: stdout.columns || 80,
+        rows: stdout.rows || 24,
+      });
+    };
+    stdout.on('resize', onResize);
+    return () => {
+      stdout.off('resize', onResize);
+    };
+  }, [stdout]);
+
+  return (
+    <Box flexDirection="column" width={size.cols} height={size.rows} overflow="hidden">
+      {children}
+    </Box>
+  );
+};
 
 function runInk<T>(factory: (resolve: (val: T) => void) => React.ReactElement): Promise<T> {
   return new Promise((resolve) => {
@@ -22,10 +71,34 @@ function runInk<T>(factory: (resolve: (val: T) => void) => React.ReactElement): 
         resolvedValue = val;
       }
     };
-    const instance = render(factory(done));
-    instance.waitUntilExit().then(() => {
-      resolve(resolvedValue);
+
+    const useAlt = Boolean(process.stdout.isTTY);
+    if (useAlt) {
+      if (altScreenDepth === 0) process.stdout.write(ENTER_ALT_SCREEN);
+      altScreenDepth++;
+    }
+
+    const instance = render(<FullScreenFrame>{factory(done)}</FullScreenFrame>, {
+      exitOnCtrlC: false,
     });
+
+    const cleanup = () => {
+      if (useAlt && altScreenDepth > 0) {
+        altScreenDepth--;
+        if (altScreenDepth === 0) process.stdout.write(EXIT_ALT_SCREEN);
+      }
+    };
+
+    instance.waitUntilExit().then(
+      () => {
+        cleanup();
+        resolve(resolvedValue);
+      },
+      () => {
+        cleanup();
+        resolve(resolvedValue);
+      }
+    );
   });
 }
 
@@ -72,8 +145,38 @@ export async function runRepoDashboard(ctx: WorkspaceContext): Promise<void> {
   const action = await runInk<DashboardExitAction>((done) => (
     <RepoDashboard ctx={ctx} initialMode="menu" onExit={done} />
   ));
-  if (action && action.type === 'terminal') {
-    openRepoTerminal(ctx, action.repo);
+  if (!action || action.type === 'exit') return;
+  if (action.type === 'terminal') {
+    const baseDir = getRepoPath(ctx, action.repo);
+    triggerNxAutoInstall(baseDir);
+    const branch = getCurrentBranch(baseDir);
+    const focus = branch ? focusSubfolderFor(ctx, action.repo, branch, loadState(ctx)) : null;
+    const targetDir = focus ? `${baseDir}/${focus}` : baseDir;
+    if (!writeCdTarget(targetDir)) {
+      openRepoTerminal(ctx, action.repo);
+    }
+    return;
+  }
+  if (action.type === 'pr-inbox') {
+    await runPrInbox(ctx, getRepoPath(ctx, action.repo), action.repo);
+    return;
+  }
+  if (action.type === 'subview') {
+    if (action.view === 'init') {
+      await runInitWizard(ctx);
+      return;
+    }
+    if (action.view === 'config') {
+      await runConfigPanel(ctx);
+      return;
+    }
+    if (!ctx.repoDir || !ctx.repoName) return;
+    if (action.view === 'branch') await runBranchManager(ctx, ctx.repoDir, ctx.repoName);
+    else if (action.view === 'focus') {
+      const b = gitOut(ctx.repoDir, ['branch', '--show-current']);
+      if (b) await runFocusExplorer(ctx, ctx.repoDir, ctx.repoName, b);
+    } else if (action.view === 'pr') await runPrHub(ctx, ctx.repoDir, ctx.repoName);
+    else if (action.view === 'doctor') await runDoctorView(ctx, ctx.repoDir);
   }
 }
 
@@ -87,12 +190,18 @@ export async function runFocusExplorer(
   ctx: WorkspaceContext,
   repoDir: string,
   repoName: string,
-  branch: string
+  branch: string,
+  opts: { noCd?: boolean } = {}
 ): Promise<void> {
-  const msg = await runInk<string | undefined>((done) => (
+  const res = await runInk<FocusExplorerResult | undefined>((done) => (
     <FocusExplorer ctx={ctx} repoDir={repoDir} repoName={repoName} branch={branch} onDone={done} />
   ));
-  if (msg) console.log(msg);
+  if (res?.message) console.log(res.message);
+  if (res?.targetDir && !opts.noCd) {
+    if (!writeCdTarget(res.targetDir)) {
+      openInteractiveShell(res.targetDir);
+    }
+  }
 }
 
 export async function runBranchManager(
@@ -101,10 +210,15 @@ export async function runBranchManager(
   repoName: string,
   initialAction: 'switch' | 'delete' = 'switch'
 ): Promise<void> {
-  const msg = await runInk<string | undefined>((done) => (
+  const res = await runInk<BranchManagerExit>((done) => (
     <BranchManager ctx={ctx} repoDir={repoDir} repoName={repoName} initialAction={initialAction} onDone={done} />
   ));
-  if (msg) console.log(msg);
+  if (!res) return;
+  if (res.type === 'focus') {
+    await runFocusExplorer(ctx, repoDir, repoName, res.branch);
+    return;
+  }
+  if (res.message) console.log(res.message);
 }
 
 export async function runCommitFlow(
@@ -152,6 +266,13 @@ export async function promptPrMeta(opts: {
   return res ?? null;
 }
 
+export async function runPrHub(ctx: WorkspaceContext, repoDir: string, repoName: string): Promise<void> {
+  const msg = await runInk<string | undefined>((done) => (
+    <PrHubView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={done} />
+  ));
+  if (msg) console.log(msg);
+}
+
 export async function runPrReviewFlow(
   ctx: WorkspaceContext,
   repoDir: string,
@@ -183,10 +304,24 @@ export async function runDoctorView(
   repoDir: string,
   skipNetwork = false
 ): Promise<void> {
-  const msg = await runInk<string | undefined>((done) => (
-    <DoctorView ctx={ctx} repoDir={repoDir} skipNetwork={skipNetwork} onDone={done} />
-  ));
-  if (msg) console.log(msg);
+  let initialStatus = '';
+  for (;;) {
+    const res = await runInk<DoctorExit>((done) => (
+      <DoctorView
+        ctx={ctx}
+        repoDir={repoDir}
+        skipNetwork={skipNetwork}
+        initialStatus={initialStatus}
+        onDone={done}
+      />
+    ));
+    if (!res || res.type === 'done') {
+      if (res?.message) console.log(res.message);
+      return;
+    }
+    const r = res.action.run();
+    initialStatus = `${r.ok ? '✓' : '✖'} ${r.message}`;
+  }
 }
 
 export async function runInitWizard(ctx: WorkspaceContext): Promise<void> {
@@ -194,7 +329,93 @@ export async function runInitWizard(ctx: WorkspaceContext): Promise<void> {
   if (msg) console.log(msg);
 }
 
+export async function runConfigPanel(
+  ctx: WorkspaceContext,
+  opts: { initialRepo?: string; initialBranch?: string } = {}
+): Promise<void> {
+  const msg = await runInk<string | undefined>((done) => (
+    <ConfigPanel
+      ctx={ctx}
+      initialRepo={opts.initialRepo}
+      initialBranch={opts.initialBranch}
+      onDone={done}
+    />
+  ));
+  if (msg) console.log(msg);
+}
+
 export async function runRootRepoPrompt(ctx: WorkspaceContext): Promise<void> {
   const msg = await runInk<string | undefined>((done) => <InitWizard ctx={ctx} onDone={done} />);
   if (msg) console.log(msg);
+}
+
+export async function runToBranchFlow(
+  ctx: WorkspaceContext,
+  opts: {
+    repoDir: string;
+    repoName: string;
+    currentBranch: string;
+    initialTarget?: string;
+    initialMode?: 'merge' | 'base' | 'replace';
+  }
+): Promise<void> {
+  let target = opts.initialTarget;
+  let mode = opts.initialMode;
+  let autoRun = false;
+
+  for (;;) {
+    const res = await runInk<ToFlowExit>((done) => (
+      <ToBranchView
+        ctx={ctx}
+        repoDir={opts.repoDir}
+        repoName={opts.repoName}
+        currentBranch={opts.currentBranch}
+        initialTarget={target}
+        initialMode={mode}
+        autoRunAfterCommit={autoRun}
+        onDone={done}
+      />
+    ));
+    if (!res || res.type === 'done') {
+      if (res?.message) console.log(res.message);
+      return;
+    }
+    // User chose to run commit assistant first, then automatically continue pushing to target!
+    await runCommitFlow(ctx, {
+      repoDir: opts.repoDir,
+      repoName: opts.repoName,
+      branch: opts.currentBranch,
+      initialMessage: '',
+      yes: false,
+      noPull: false,
+      noHooks: false,
+    });
+    target = res.targetBranch;
+    mode = res.mode;
+    autoRun = true;
+  }
+}
+
+export async function runSetupWizard(): Promise<{ ok: boolean; report: PrerequisitesReport }> {
+  let initialStatus = '';
+  for (;;) {
+    const res = await runInk<SetupWizardExit>((done) => (
+      <SetupView initialStatus={initialStatus} onDone={done} />
+    ));
+    if (!res) {
+      const report = checkPrerequisites();
+      return { ok: report.ok, report };
+    }
+    if (res.type === 'gh-login') {
+      const ok = runGhInteractiveLogin();
+      const after = checkPrerequisites();
+      if (after.ok) {
+        saveSetupRecord(after);
+        return { ok: true, report: after };
+      }
+      initialStatus = ok ? '✓ Sesión de GitHub iniciada.' : '✖ No se completó gh auth login.';
+      continue;
+    }
+    return { ok: res.type === 'ok' && res.report.ok, report: res.report };
+  }
 }

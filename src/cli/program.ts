@@ -11,6 +11,8 @@ import {
   deleteBranch,
   detectOngoingOperation,
   executeCommitAndPush,
+  findOutOfFocusFiles,
+  getFocusDetailsForBranch,
   getFocusForBranch,
   getFocusPins,
   getUnmergedFiles,
@@ -22,15 +24,27 @@ import {
   pullBranch,
   pullOriginBeforeCommit,
   runAutoReviewCommitStep,
+  setBranchDefaultFocus,
   setFocusForBranch,
   setFocusPin,
   switchBranch,
+  syncLocalFocusIntoDefault,
   unstageIgnoredFiles,
 } from '../core/branch.ts';
 import { CONFIG_FILENAME, resolveWorkspaceContext } from '../core/config.ts';
+import {
+  BranchConfigSnapshot,
+  ConfigTargetRepo,
+  listConfigurableRepos,
+  loadBranchConfigSnapshot,
+  RootConfigPatch,
+  saveAndPushBranchConfig,
+  SubRepoConfigPatch,
+} from '../core/configManager.ts';
 import { generateDocsGuide } from '../core/docs.ts';
 import { buildFixActionsForReport, diagnoseRepository } from '../core/doctor.ts';
-import { git, gitOut } from '../core/exec.ts';
+import { git, gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
+import { runNxRootInstallSync, triggerNxAutoInstall } from '../core/nx.ts';
 import {
   createPr,
   editPr,
@@ -60,6 +74,21 @@ import {
   updateCloudRegistry,
 } from '../core/repos.ts';
 import {
+  checkPrerequisites,
+  configureGitIdentityFromGh,
+  isSetupCompleted,
+  resetSetupRecord,
+  saveSetupRecord,
+  setGitGlobalIdentity,
+} from '../core/setup.ts';
+import {
+  getToPins,
+  listToTargetBranches,
+  setToPin,
+  syncBranchToTarget,
+  ToSyncMode,
+} from '../core/to.ts';
+import {
   applyIgnore,
   ensureInitializedState,
   getCurrentBranch,
@@ -72,8 +101,10 @@ import {
   EXIT_CONFLICT,
   EXIT_ERROR,
   EXIT_USAGE,
-  GYT_VERSION,
-  GytError,
+  REPO_STACK_OPTIONS,
+  REPOS_VERSION,
+  RepoStack,
+  ReposError,
   isTtyAvailable,
   RuntimeOptions,
   WorkspaceContext,
@@ -102,10 +133,12 @@ function getRuntime(program: Command): RuntimeOptions {
 }
 
 function getCtx(rt: RuntimeOptions): WorkspaceContext {
-  return resolveWorkspaceContext({
+  const ctx = resolveWorkspaceContext({
     orgOverride: rt.orgOverride,
     nonInteractive: !isTtyAvailable(rt),
   });
+  if (ctx.repoDir) triggerNxAutoInstall(ctx.repoDir);
+  return ctx;
 }
 
 async function loadUi() {
@@ -116,17 +149,57 @@ export function buildProgram(): Command {
   const program = new Command();
 
   program
-    .name('gyt')
+    .name('repos')
     .description('CLI multi-repositorio y flujo de ramas/PRs con TUI compacta y soporte completo sin TTY')
-    .version(GYT_VERSION, '-v, --version', 'Mostrar version de gyt')
+    .version(REPOS_VERSION, '-v, --version', 'Mostrar version de repos')
     .option('--non-interactive', 'Forzar modo sin TTY (no abre interfaz interactiva)')
     .option('--json', 'Emitir salida estructurada en JSON')
     .option('-y, --yes', 'Confirmar automaticamente sin preguntar')
     .option('-q, --quiet', 'Minimizar salida en consola')
     .option('--org <org>', 'Especificar o sobreescribir la organizacion de GitHub')
-    .showHelpAfterError('(usa "gyt help" para ver los comandos disponibles)');
+    .option('--skip-setup', 'Omitir la verificacion inicial de requisitos (git, gh, identidad)')
+    .showHelpAfterError('(usa "repos help" para ver los comandos disponibles)');
 
-  // ---------- default action (gyt without subcommand) ----------
+  // ---------- First-run environment prerequisites check (git, gh, gh auth, git identity) ----------
+  program.hook('preAction', async (_thisCmd, actionCmd) => {
+    const name = actionCmd.name();
+    if (name === 'help' || name === 'setup' || name === 'shell-init' || name === '__nx-sync') return;
+    const g = program.opts<{ skipSetup?: boolean }>();
+    if (g.skipSetup || process.env.REPOS_SKIP_SETUP === '1' || process.env.REPOS_SKIP_SETUP === 'true') return;
+    if (isSetupCompleted()) return;
+
+    const rt = getRuntime(program);
+    const report = checkPrerequisites();
+    if (report.ok) {
+      saveSetupRecord(report);
+      return;
+    }
+
+    const tty = isTtyAvailable(rt) && !rt.json;
+    if (tty) {
+      const ui = await loadUi();
+      const res = await ui.runSetupWizard();
+      if (res.ok) return;
+      const missing = res.report.checks.filter((c) => !c.ok).map((c) => c.label).join(', ');
+      throw new ReposError(
+        `Requisitos iniciales incompletos: ${missing}. Ejecuta "repos setup" para configurarlos.`,
+        EXIT_ERROR,
+        'PREREQ_FAILED',
+        res.report
+      );
+    }
+
+    const failed = report.checks.filter((c) => !c.ok);
+    const details = failed.map((c) => `- ${c.label}: ${c.detail}${c.hint ? ` (${c.hint})` : ''}`).join('\n');
+    throw new ReposError(
+      `Faltan requisitos iniciales para ejecutar repos:\n${details}`,
+      EXIT_ERROR,
+      'PREREQ_FAILED',
+      report
+    );
+  });
+
+  // ---------- default action (repos without subcommand) ----------
   program.action(async () => {
     const rt = getRuntime(program);
     let ctx = getCtx(rt);
@@ -152,14 +225,14 @@ export function buildProgram(): Command {
         rt,
         summary,
         [
-          `${fmt.bold('gyt')} · org: ${ctx.config.org || '(sin detectar)'} [${ctx.mode}]${ctx.orgMeta?.rootRepo ? ` · unificacion: ${ctx.orgMeta.rootRepo}` : ''}`,
+          `${fmt.bold('repos')} · org: ${ctx.config.org || '(sin detectar)'} [${ctx.mode}]${ctx.orgMeta?.rootRepo ? ` · unificacion: ${ctx.orgMeta.rootRepo}` : ''}`,
           `Raiz: ${ctx.rootDir}`,
           ctx.repoName ? `Repo actual: ${ctx.repoName} (${branch || 'detached'})${focus ? ` · focus: ${focus}` : ''}` : 'Repo actual: (ninguno)',
           `Repos de trabajo: ${state.work.length ? state.work.join(', ') : '(ninguno)'}`,
           ctx.needsRootRepoPrompt
-            ? fmt.yellow(`Tip: define si "${ctx.config.org}" tiene repo de unificacion con "gyt init --root-repo <repo>" o "gyt init --no-root-repo".`)
+            ? fmt.yellow(`Tip: define si "${ctx.config.org}" tiene repo de unificacion con "repos init --root-repo <repo>" o "repos init --no-root-repo".`)
             : '',
-          fmt.dim('Usa "gyt help" para ver todos los comandos.'),
+          fmt.dim('Usa "repos help" para ver todos los comandos.'),
         ]
           .filter(Boolean)
           .join('\n')
@@ -175,7 +248,46 @@ export function buildProgram(): Command {
     await ui.runRepoDashboard(ctx);
   });
 
-  // ---------- gyt help [cmd] ----------
+  // ---------- repos list ----------
+  program
+    .command('list')
+    .alias('ls')
+    .description('Listar repositorios de trabajo o abrir el panel interactivo')
+    .action(async () => {
+      const rt = getRuntime(program);
+      let ctx = getCtx(rt);
+      if (!isTtyAvailable(rt) || rt.json) {
+        const rows = getRepoDashboardRows(ctx);
+        emitOutput(
+          rt,
+          {
+            mode: ctx.mode,
+            org: ctx.config.org,
+            rootDir: ctx.rootDir,
+            rootRepo: ctx.mode === 'root' ? ctx.rootName : (ctx.orgMeta?.rootRepo ?? null),
+            needsRootRepoPrompt: ctx.needsRootRepoPrompt,
+            repos: rows,
+          },
+          rows.length
+            ? rows
+                .map(
+                  (r) =>
+                    `${r.visible ? '[x]' : '[ ]'} ${r.name.padEnd(22)} ${r.downloaded ? r.branch : '(no descargado)'}${r.branchCount ? ` ${r.branchCount}r` : ''}${r.pendingPush ? ` ↑${r.pendingPush}` : ''}${r.pendingPull ? ` ↓${r.pendingPull}` : ''}${r.focus ? ` focus:${r.focus}` : ''}`
+                )
+                .join('\n')
+            : 'No hay repos de trabajo configurados.'
+        );
+        return;
+      }
+      const ui = await loadUi();
+      if (ctx.mode === 'standalone' && ctx.needsRootRepoPrompt) {
+        await ui.runRootRepoPrompt(ctx);
+        ctx = getCtx(rt);
+      }
+      await ui.runRepoDashboard(ctx);
+    });
+
+  // ---------- repos help [cmd] ----------
   program
     .command('help [command]')
     .description('Mostrar ayuda general o de un comando especifico')
@@ -186,12 +298,12 @@ export function buildProgram(): Command {
       }
       const sub = program.commands.find((c) => c.name() === cmdName || c.aliases().includes(cmdName));
       if (!sub) {
-        throw new GytError(`Comando desconocido: "${cmdName}".`, EXIT_USAGE, 'UNKNOWN_COMMAND');
+        throw new ReposError(`Comando desconocido: "${cmdName}".`, EXIT_USAGE, 'UNKNOWN_COMMAND');
       }
       sub.outputHelp();
     });
 
-  // ---------- gyt commit ----------
+  // ---------- repos commit ----------
   program
     .command('commit [message...]')
     .description('Auto-pull base, validaciones, commit, push y pasar PR borrador a listo')
@@ -199,6 +311,7 @@ export function buildProgram(): Command {
     .option('-t, --type <type>', 'Tipo de commit (feat, fix, docs, ...)')
     .option('-y, --yes', 'No pedir confirmacion en ramas protegidas')
     .option('--allow-sensitive', 'Permitir archivos que parecen secretos')
+    .option('--allow-outside-focus', 'Permitir archivos fuera de la carpeta en focus cuando focusGuard esta activo')
     .option('--no-pull', 'Omitir auto-pull previo de la rama origen')
     .option('--no-hooks', 'Omitir commands_down y commands_commit de auto.json')
     .option('--on-conflict <strategy>', 'Estrategia ante conflictos sin TTY: abort | ours | theirs')
@@ -210,7 +323,7 @@ export function buildProgram(): Command {
       const tty = isTtyAvailable(rt) && !rt.json;
 
       const branch = gitOut(repoDir, ['branch', '--show-current']);
-      if (!branch) throw new GytError('El HEAD esta desacoplado (detached). Cambia a una rama antes de commitear.');
+      if (!branch) throw new ReposError('El HEAD esta desacoplado (detached). Cambia a una rama antes de commitear.');
 
       unstageIgnoredFiles(ctx, repoDir, repoName, branch);
       const { allowed: initialChanges, ignored: initialIgnored } = partitionChangesForBranch(
@@ -234,7 +347,7 @@ export function buildProgram(): Command {
 
       const sensitive = initialChanges.filter((f) => !f.deleted && isSensitiveFile(f.file));
       if (sensitive.length && !cmdOpts.allowSensitive) {
-        throw new GytError(
+        throw new ReposError(
           `Archivos sensibles detectados (${sensitive.map((s) => s.file).join(', ')}). Agregalos a .gitignore o usa --allow-sensitive.`,
           EXIT_ERROR,
           'SENSITIVE_FILES',
@@ -242,9 +355,38 @@ export function buildProgram(): Command {
         );
       }
 
+      const focusGuard = ctx.config.focusGuard || 'off';
+      const outOfFocus =
+        focusGuard !== 'off' && !cmdOpts.allowOutsideFocus
+          ? findOutOfFocusFiles(ctx, repoName, branch, initialChanges)
+          : { focus: null, outside: [] };
+      if (outOfFocus.focus && outOfFocus.outside.length > 0) {
+        if (focusGuard === 'block') {
+          throw new ReposError(
+            `focusGuard=block: hay ${outOfFocus.outside.length} archivo(s) fuera del focus "${outOfFocus.focus}" (${outOfFocus.outside
+              .slice(0, 5)
+              .map((f) => f.file)
+              .join(', ')}${outOfFocus.outside.length > 5 ? ', ...' : ''}). Usa --allow-outside-focus para continuar.`,
+            EXIT_ERROR,
+            'OUTSIDE_FOCUS',
+            { focus: outOfFocus.focus, files: outOfFocus.outside.map((f) => f.file) }
+          );
+        }
+        if (focusGuard === 'warn' && !rt.json && !rt.quiet && !tty) {
+          console.error(
+            fmt.yellow(
+              `⚠ focusGuard=warn: ${outOfFocus.outside.length} archivo(s) fuera del focus "${outOfFocus.focus}": ${outOfFocus.outside
+                .slice(0, 5)
+                .map((f) => f.file)
+                .join(', ')}`
+            )
+          );
+        }
+      }
+
       const hasUpstream = git(repoDir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).ok;
       if (!hasUpstream && !git(repoDir, ['remote', 'get-url', 'origin']).ok) {
-        throw new GytError('La rama no tiene upstream y el repo no tiene remoto "origin".', EXIT_ERROR, 'NO_ORIGIN');
+        throw new ReposError('La rama no tiene upstream y el repo no tiene remoto "origin".', EXIT_ERROR, 'NO_ORIGIN');
       }
 
       let rawMessage = (cmdOpts.message || msgParts.join(' ') || '').trim();
@@ -270,7 +412,7 @@ export function buildProgram(): Command {
       }
 
       if (ctx.config.protectedBranches.includes(branch) && !yes) {
-        throw new GytError(
+        throw new ReposError(
           `"${branch}" es una rama protegida. Pasa -y/--yes para hacer commit directo sin TTY.`,
           EXIT_USAGE,
           'PROTECTED_BRANCH_CONFIRM'
@@ -278,7 +420,7 @@ export function buildProgram(): Command {
       }
 
       if (!rawMessage) {
-        throw new GytError(
+        throw new ReposError(
           'Falta el mensaje de commit (-m "<tipo>/<descripcion>").',
           EXIT_USAGE,
           'MISSING_COMMIT_MESSAGE'
@@ -287,15 +429,15 @@ export function buildProgram(): Command {
 
       const parsed = parseCommitMessage(ctx, rawMessage);
       if (parsed.kind === 'missing_description') {
-        throw new GytError(
-          `Falta la descripcion despues de "${parsed.prefix}". Ejemplo: gyt commit -m "${parsed.prefix}tu cambio"`,
+        throw new ReposError(
+          `Falta la descripcion despues de "${parsed.prefix}". Ejemplo: repos commit -m "${parsed.prefix}tu cambio"`,
           EXIT_USAGE,
           'INVALID_COMMIT_MESSAGE'
         );
       }
       if (parsed.kind === 'missing_type') {
         const types = ctx.config.commit.types.map((t) => t.type).join(', ');
-        throw new GytError(
+        throw new ReposError(
           `El mensaje "${rawMessage}" debe empezar con un tipo valido (${types}). Usa --type <tipo> o "${ctx.config.commit.types[0]?.type || 'feat'}${ctx.config.commit.separator}${rawMessage}".`,
           EXIT_USAGE,
           'INVALID_COMMIT_MESSAGE'
@@ -321,11 +463,11 @@ export function buildProgram(): Command {
           } else if (strat === 'ours' || strat === 'theirs' || strat === 'abort') {
             const res = applyConflictResolution(repoDir, pullRes.conflict, strat);
             if (!res.resolved) {
-              throw new GytError(res.message, EXIT_CONFLICT, 'PULL_CONFLICT', pullRes.conflict);
+              throw new ReposError(res.message, EXIT_CONFLICT, 'PULL_CONFLICT', pullRes.conflict);
             }
           } else {
-            throw new GytError(
-              `Conflictos al traer origin/${pullRes.conflict.targetBranch} en: ${pullRes.conflict.unmerged.join(', ')}. Usa --on-conflict <abort|ours|theirs> o resuelve con "gyt doctor".`,
+            throw new ReposError(
+              `Conflictos al traer origin/${pullRes.conflict.targetBranch} en: ${pullRes.conflict.unmerged.join(', ')}. Usa --on-conflict <abort|ours|theirs> o resuelve con "repos doctor".`,
               EXIT_CONFLICT,
               'PULL_CONFLICT',
               pullRes.conflict
@@ -346,12 +488,22 @@ export function buildProgram(): Command {
       if (result.ignoredFiles.length) {
         lines.push(fmt.yellow(`ℹ Omitidos por ignoreFiles: ${result.ignoredFiles.join(', ')}`));
       }
+      if (focusGuard === 'warn' && outOfFocus.focus && outOfFocus.outside.length > 0) {
+        lines.push(
+          fmt.yellow(
+            `⚠ ${outOfFocus.outside.length} archivo(s) fuera del focus "${outOfFocus.focus}": ${outOfFocus.outside
+              .slice(0, 4)
+              .map((f) => f.file)
+              .join(', ')}`
+          )
+        );
+      }
       if (result.prMarkedReady) lines.push(fmt.green('✓ PR pasado de borrador a listo (ready).'));
       if (result.prWarning) lines.push(fmt.yellow(`Aviso PR: ${result.prWarning}`));
       emitOutput(rt, result, lines.join('\n'));
     });
 
-  // ---------- gyt pull ----------
+  // ---------- repos pull ----------
   program
     .command('pull')
     .description('Traer cambios remotos de la rama actual, ejecutar auto-repo.json y commands_down')
@@ -373,40 +525,140 @@ export function buildProgram(): Command {
       emitOutput(rt, result, lines.join('\n'));
     });
 
-  // ---------- gyt focus ----------
+  // ---------- repos to [target] ----------
+  program
+    .command('to [target]')
+    .description('Enviar/sincronizar cambios hacia una rama de pruebas o destino (por defecto: sumar/merge sin tocar tu rama)')
+    .option('-m, --mode <mode>', 'Modo de sincronizacion: merge (default) | base | replace')
+    .option('--from <branch>', 'Rama base para --mode base (por defecto main/master)')
+    .option('--on-conflict <strategy>', 'Estrategia en conflictos de merge: abort | theirs | ours')
+    .option('--allow-dirty', 'Permitir enviar commits existentes aunque haya cambios locales sin commitear')
+    .option('--pin <branch>', 'Anclar una rama destino en .repos.json')
+    .option('--unpin <branch>', 'Desanclar una rama destino de .repos.json')
+    .option('--list', 'Listar ramas destino disponibles y ancladas')
+    .action(async (target: string | undefined, cmdOpts) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const { repoDir, repoName } = requireRepo(ctx);
+      const tty = isTtyAvailable(rt) && !rt.json;
+      const currentBranch = gitOut(repoDir, ['branch', '--show-current']);
+
+      if (cmdOpts.pin) {
+        const pins = setToPin(repoDir, String(cmdOpts.pin), true);
+        emitOutput(rt, { repo: repoName, toPins: pins }, fmt.green(`★ Rama destino anclada en .repos.json: ${cmdOpts.pin}`));
+        return;
+      }
+      if (cmdOpts.unpin) {
+        const pins = setToPin(repoDir, String(cmdOpts.unpin), false);
+        emitOutput(rt, { repo: repoName, toPins: pins }, fmt.yellow(`Rama destino desanclada de .repos.json: ${cmdOpts.unpin}`));
+        return;
+      }
+      if (cmdOpts.list) {
+        const candidates = listToTargetBranches(ctx, repoDir);
+        const pins = getToPins(repoDir);
+        emitOutput(
+          rt,
+          { repo: repoName, currentBranch, toPins: pins, candidates },
+          candidates.length
+            ? candidates
+                .map((c) => `${c.pinned ? '★ ' : '  '}${c.name.padEnd(24)} ${c.hasRemote ? 'origin' : 'local'}`)
+                .join('\n')
+            : 'No hay ramas destino disponibles.'
+        );
+        return;
+      }
+
+      const rawMode = cmdOpts.mode ? String(cmdOpts.mode).trim().toLowerCase() : undefined;
+      if (rawMode && rawMode !== 'merge' && rawMode !== 'base' && rawMode !== 'replace') {
+        throw new ReposError(`Modo desconocido "${rawMode}". Usa: merge, base o replace.`, EXIT_USAGE, 'INVALID_MODE');
+      }
+
+      if (tty && (!target || !rawMode)) {
+        if (!currentBranch && rawMode !== 'base') {
+          throw new ReposError('HEAD desacoplado. Cambia a una rama antes de usar "repos to".', EXIT_ERROR);
+        }
+        const ui = await loadUi();
+        await ui.runToBranchFlow(ctx, {
+          repoDir,
+          repoName,
+          currentBranch: currentBranch || 'HEAD',
+          initialTarget: target,
+          initialMode: rawMode as ToSyncMode | undefined,
+        });
+        return;
+      }
+
+      if (!target) {
+        throw new ReposError(
+          'Sin TTY debes indicar la rama destino: repos to <rama> [--mode merge|base|replace]',
+          EXIT_USAGE,
+          'MISSING_TARGET_BRANCH'
+        );
+      }
+
+      const mode: ToSyncMode = (rawMode as ToSyncMode) || 'merge';
+      const onConflict = cmdOpts.onConflict as 'abort' | 'theirs' | 'ours' | undefined;
+      if (onConflict && onConflict !== 'abort' && onConflict !== 'theirs' && onConflict !== 'ours') {
+        throw new ReposError(`Estrategia --on-conflict invalida: "${onConflict}". Usa abort, theirs u ours.`, EXIT_USAGE);
+      }
+
+      const result = syncBranchToTarget(ctx, repoDir, {
+        targetBranch: target,
+        mode,
+        fromBranch: cmdOpts.from,
+        allowDirty: Boolean(cmdOpts.allowDirty),
+        onConflict,
+        nonInteractive: !tty,
+      });
+
+      const msg =
+        result.mode === 'merge'
+          ? fmt.green(`✓ Cambios de "${result.sourceBranch}" sumados sobre origin/${result.targetBranch} (${result.commitSha}).`)
+          : result.mode === 'base'
+            ? fmt.green(`✓ origin/${result.targetBranch} sincronizada limpio desde ${result.sourceBranch} (${result.commitSha}).`)
+            : fmt.green(`✓ origin/${result.targetBranch} reemplazada con "${result.sourceBranch}" (${result.commitSha}).`);
+
+      emitOutput(rt, result, msg);
+    });
+
+  // ---------- repos focus ----------
   program
     .command('focus [folder]')
-    .description('Asociar una subcarpeta del repo a la rama actual (explorador interactivo con anclados en .gyt.json)')
+    .description('Asociar una subcarpeta del repo a la rama actual y situar la terminal en ella (anclados en .repos.json, "-" para foco inicial)')
     .option('-c, --clear', 'Quitar el foco de la rama actual')
-    .option('--status', 'Mostrar el foco actual y los anclados')
-    .option('--pin <folder>', 'Anclar una carpeta en .gyt.json')
-    .option('--unpin <folder>', 'Desanclar una carpeta de .gyt.json')
+    .option('--status', 'Mostrar el foco local, foco inicial de rama y anclados')
+    .option('--default', 'Guardar esta carpeta como foco inicial versionado de la rama (.repos/focus/<rama>.json), hacer commit y push')
+    .option('--pin <folder>', 'Anclar una carpeta en .repos.json')
+    .option('--unpin <folder>', 'Desanclar una carpeta de .repos.json')
+    .option('--no-cd', 'No cambiar el directorio de la terminal tras aplicar focus')
     .action(async (folder: string | undefined, cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
       const { repoDir, repoName } = requireRepo(ctx);
+      const tty = isTtyAvailable(rt) && !rt.json;
       const branch = gitOut(repoDir, ['branch', '--show-current']);
-      if (!branch) throw new GytError('El HEAD esta desacoplado (detached). Cambia a una rama antes de usar focus.');
+      if (!branch) throw new ReposError('El HEAD esta desacoplado (detached). Cambia a una rama antes de usar focus.');
 
       if (cmdOpts.pin) {
         const pins = setFocusPin(repoDir, String(cmdOpts.pin), true);
-        emitOutput(rt, { repo: repoName, branch, pins }, fmt.green(`★ Carpeta anclada en .gyt.json: ${cmdOpts.pin}`));
+        emitOutput(rt, { repo: repoName, branch, pins }, fmt.green(`★ Carpeta anclada en .repos.json: ${cmdOpts.pin}`));
         return;
       }
       if (cmdOpts.unpin) {
         const pins = setFocusPin(repoDir, String(cmdOpts.unpin), false);
-        emitOutput(rt, { repo: repoName, branch, pins }, fmt.yellow(`Carpeta desanclada de .gyt.json: ${cmdOpts.unpin}`));
+        emitOutput(rt, { repo: repoName, branch, pins }, fmt.yellow(`Carpeta desanclada de .repos.json: ${cmdOpts.unpin}`));
         return;
       }
       if (cmdOpts.status) {
-        const current = getFocusForBranch(ctx, repoName, branch);
+        const det = getFocusDetailsForBranch(ctx, repoDir, repoName, branch);
         const pins = getFocusPins(repoDir);
         emitOutput(
           rt,
-          { repo: repoName, branch, focus: current, pins },
+          { repo: repoName, branch, focus: det.effective, localFocus: det.local, defaultFocus: det.defaultFocus, pins },
           [
-            `${fmt.bold(repoName)} (${branch}): ${current ? fmt.cyan(`${repoName}/${current}`) : 'repo completo (sin foco)'}`,
-            pins.length ? `Anclados (.gyt.json): ${pins.join(', ')}` : 'Anclados (.gyt.json): (ninguno)',
+            `${fmt.bold(repoName)} (${branch}): ${det.effective ? fmt.cyan(`${repoName}/${det.effective}`) : 'repo completo (sin foco)'}`,
+            det.defaultFocus ? `Foco inicial de rama: ${det.defaultFocus}` : 'Foco inicial de rama: (ninguno)',
+            pins.length ? `Anclados (.repos.json): ${pins.join(', ')}` : 'Anclados (.repos.json): (ninguno)',
           ].join('\n')
         );
         return;
@@ -414,36 +666,85 @@ export function buildProgram(): Command {
       if (cmdOpts.clear) {
         const res = setFocusForBranch(ctx, repoDir, branch, null);
         emitOutput(rt, res, fmt.green(`Foco eliminado en ${repoName} (${branch}): se muestra el repo completo.`));
+        if (cmdOpts.cd !== false) {
+          if (!writeCdTarget(res.targetDir) && tty) openInteractiveShell(res.targetDir);
+        }
+        return;
+      }
+      if (cmdOpts.default) {
+        if (!folder) {
+          throw new ReposError('Indica la carpeta para --default: repos focus <carpeta> --default', EXIT_USAGE);
+        }
+        const res = setBranchDefaultFocus(ctx, repoDir, branch, folder, { nonInteractive: !tty });
+        emitOutput(
+          rt,
+          res,
+          [
+            fmt.green(`✓ Foco inicial de "${branch}" guardado en ${res.relFile}: ${res.focus}`),
+            res.pushed ? fmt.green('✓ Commit y push completados.') : res.pushWarning ? fmt.yellow(`Aviso push: ${res.pushWarning}`) : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        );
         return;
       }
       if (folder) {
         const res = setFocusForBranch(ctx, repoDir, branch, folder);
         emitOutput(rt, res, fmt.green(`Foco de ${repoName} (${branch}): ${repoName}/${res.focus}`));
+        if (cmdOpts.cd !== false) {
+          if (!writeCdTarget(res.targetDir) && tty) openInteractiveShell(res.targetDir);
+        }
         return;
       }
 
-      if (!isTtyAvailable(rt) || rt.json) {
-        throw new GytError(
-          'Falta la carpeta (sin TTY usa "gyt focus <carpeta>", "--clear", "--status", "--pin" o "--unpin").',
+      if (!tty) {
+        throw new ReposError(
+          'Falta la carpeta (sin TTY usa "repos focus <carpeta>", "--default", "--clear", "--status", "--pin" o "--unpin").',
           EXIT_USAGE,
           'TTY_REQUIRED'
         );
       }
 
       const ui = await loadUi();
-      await ui.runFocusExplorer(ctx, repoDir, repoName, branch);
+      await ui.runFocusExplorer(ctx, repoDir, repoName, branch, { noCd: cmdOpts.cd === false });
     });
 
-  // ---------- gyt unfocus ----------
+  // ---------- repos into ----------
   program
-    .command('unfocus')
-    .description('Quitar el foco de la rama actual (atajo de "gyt focus --clear")')
-    .action(() => {
+    .command('into')
+    .description('Sincronizar el foco local con el foco inicial establecido en la rama (.repos/focus/<rama>.json) y situar la terminal alli')
+    .option('--no-cd', 'No cambiar el directorio de la terminal tras sincronizar')
+    .action((cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
       const { repoDir, repoName } = requireRepo(ctx);
+      const tty = isTtyAvailable(rt) && !rt.json;
       const branch = gitOut(repoDir, ['branch', '--show-current']);
-      if (!branch) throw new GytError('El HEAD esta desacoplado (detached).');
+      if (!branch) throw new ReposError('El HEAD esta desacoplado (detached). Cambia a una rama antes de usar into.');
+
+      const res = syncLocalFocusIntoDefault(ctx, repoDir, branch);
+      emitOutput(
+        rt,
+        res,
+        fmt.green(`✓ Foco local sincronizado con el inicial de "${branch}": ${repoName}/${res.focus}`)
+      );
+      if (cmdOpts.cd !== false) {
+        if (!writeCdTarget(res.targetDir) && tty) openInteractiveShell(res.targetDir);
+      }
+    });
+
+  // ---------- repos unfocus ----------
+  program
+    .command('unfocus')
+    .description('Quitar el foco de la rama actual y volver a la raiz del repo')
+    .option('--no-cd', 'No cambiar el directorio de la terminal tras quitar el foco')
+    .action((cmdOpts) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const { repoDir, repoName } = requireRepo(ctx);
+      const tty = isTtyAvailable(rt) && !rt.json;
+      const branch = gitOut(repoDir, ['branch', '--show-current']);
+      if (!branch) throw new ReposError('El HEAD esta desacoplado (detached).');
       const prev = getFocusForBranch(ctx, repoName, branch);
       const res = setFocusForBranch(ctx, repoDir, branch, null);
       emitOutput(
@@ -453,9 +754,55 @@ export function buildProgram(): Command {
           ? fmt.green(`Foco eliminado en ${repoName} (${branch}): se muestra el repo completo.`)
           : `${repoName} (${branch}) no tenia foco asignado.`
       );
+      if (cmdOpts.cd !== false) {
+        if (!writeCdTarget(res.targetDir) && tty) openInteractiveShell(res.targetDir);
+      }
     });
 
-  // ---------- gyt doctor ----------
+  // ---------- repos shell-init ----------
+  program
+    .command('shell-init [shell]')
+    .description('Imprimir la integracion de shell (bash | zsh | powershell) para que "repos focus" cambie el directorio en tu misma terminal')
+    .action((shellArg?: string) => {
+      const sh = (shellArg || (process.platform === 'win32' ? 'powershell' : 'bash')).toLowerCase();
+      if (sh === 'powershell' || sh === 'pwsh') {
+        console.log(`function repos {
+  $cdFile = [System.IO.Path]::GetTempFileName()
+  $env:REPOS_CD_FILE = $cdFile
+  try {
+    & (Get-Command repos.exe -CommandType Application -ErrorAction Stop).Source @args
+    $rc = $LASTEXITCODE
+  } finally {
+    Remove-Item Env:REPOS_CD_FILE -ErrorAction SilentlyContinue
+  }
+  if (Test-Path $cdFile) {
+    $target = (Get-Content $cdFile -Raw -ErrorAction SilentlyContinue)
+    Remove-Item $cdFile -Force -ErrorAction SilentlyContinue
+    if ($target) {
+      $trimmed = $target.Trim()
+      if ($trimmed -and (Test-Path $trimmed)) { Set-Location $trimmed }
+    }
+  }
+  $global:LASTEXITCODE = $rc
+}`);
+        return;
+      }
+      console.log(`repos() {
+  local _cd_file
+  _cd_file="$(mktemp)"
+  REPOS_CD_FILE="$_cd_file" command repos "$@"
+  local _rc=$?
+  if [[ -s "$_cd_file" ]]; then
+    local _target
+    _target="$(cat "$_cd_file")"
+    [[ -d "$_target" ]] && cd "$_target"
+  fi
+  rm -f "$_cd_file"
+  return $_rc
+}`);
+    });
+
+  // ---------- repos doctor ----------
   program
     .command('doctor')
     .description('Diagnosticar problemas de Git/GitHub/conflictos y aplicar soluciones asistidas')
@@ -483,7 +830,7 @@ export function buildProgram(): Command {
             ? actions.filter((a) => a.headlessSafe)
             : actions.filter((a) => a.id === target || a.issueCode === target);
         if (!chosen.length) {
-          throw new GytError(
+          throw new ReposError(
             `No se encontraron soluciones aplicables para "${target}". Disponibles: ${actions.map((a) => `${a.id} (${a.issueCode})`).join(', ') || 'ninguna'}`,
             EXIT_USAGE
           );
@@ -515,7 +862,7 @@ export function buildProgram(): Command {
       emitOutput(rt, payload, lines.join('\n'));
     });
 
-  // ---------- gyt branch ----------
+  // ---------- repos branch ----------
   const branchCmd = program
     .command('branch')
     .alias('br')
@@ -530,7 +877,10 @@ export function buildProgram(): Command {
           rt,
           { repo: repoName, branches },
           branches
-            .map((b) => `${b.current ? '* ' : '  '}${b.name}${b.unpushed ? ` [↑${b.unpushed}]` : ''}${b.remoteOnly ? ' (solo origin)' : ''}`)
+            .map(
+              (b) =>
+                `${b.current ? '* ' : '  '}${b.name}${b.unpushed ? ` ↑${b.unpushed}` : ''}${b.behind ? ` ↓${b.behind}` : ''}${b.remoteOnly ? ' (solo origin)' : ''}`
+            )
             .join('\n')
         );
         return;
@@ -551,7 +901,10 @@ export function buildProgram(): Command {
         rt,
         { repo: repoName, branches },
         branches
-          .map((b) => `${b.current ? '* ' : '  '}${b.name.padEnd(28)} ${b.unpushed ? `↑${b.unpushed} ` : ''}${b.remoteOnly ? 'solo origin ' : ''}${fmt.dim(b.when)}`)
+          .map(
+            (b) =>
+              `${b.current ? '* ' : '  '}${b.name.padEnd(28)} ${b.unpushed ? `↑${b.unpushed} ` : ''}${b.behind ? `↓${b.behind} ` : ''}${b.remoteOnly ? 'solo origin ' : ''}${fmt.dim(b.when)}`
+          )
           .join('\n')
       );
     });
@@ -566,7 +919,7 @@ export function buildProgram(): Command {
       const { repoDir, repoName } = requireRepo(ctx);
       if (!name) {
         if (!isTtyAvailable(rt) || rt.json) {
-          throw new GytError('Falta el nombre de la rama: gyt branch switch <name>', EXIT_USAGE);
+          throw new ReposError('Falta el nombre de la rama: repos branch switch <name>', EXIT_USAGE);
         }
         const ui = await loadUi();
         await ui.runBranchManager(ctx, repoDir, repoName);
@@ -576,10 +929,13 @@ export function buildProgram(): Command {
         fetch: Boolean(cmdOpts.fetch),
         nonInteractive: !isTtyAvailable(rt),
       });
+      writeCdTarget(res.targetDir);
       emitOutput(
         rt,
         res,
-        res.alreadyCurrent ? `Ya estas en ${res.branch}.` : fmt.green(`✓ Ahora en ${res.branch}.`)
+        res.alreadyCurrent
+          ? `Ya estas en ${res.branch}.`
+          : fmt.green(`✓ Ahora en ${res.branch}${res.focus ? ` (focus: ${res.focus})` : ''}.`)
       );
     });
 
@@ -605,7 +961,7 @@ export function buildProgram(): Command {
       if (tty && cmdOpts.pr !== false && prTitle === undefined && prBody === undefined && !prBodyFile) {
         const ui = await loadUi();
         const input = await ui.promptPrMeta({
-          header: `gyt branch new · ${repoName} · ${name}`,
+          header: `repos branch new · ${repoName} · ${name}`,
           defaultTitle: name,
         });
         if (!input) return;
@@ -644,14 +1000,14 @@ export function buildProgram(): Command {
       const tty = isTtyAvailable(rt) && !rt.json;
 
       if (!name) {
-        if (!tty) throw new GytError('Falta el nombre de la rama: gyt branch delete <name> -y', EXIT_USAGE);
+        if (!tty) throw new ReposError('Falta el nombre de la rama: repos branch delete <name> -y', EXIT_USAGE);
         const ui = await loadUi();
         await ui.runBranchManager(ctx, repoDir, repoName, 'delete');
         return;
       }
 
       if (!yes) {
-        if (!tty) throw new GytError(`Usa -y/--yes para eliminar "${name}" sin TTY.`, EXIT_USAGE);
+        if (!tty) throw new ReposError(`Usa -y/--yes para eliminar "${name}" sin TTY.`, EXIT_USAGE);
         const ui = await loadUi();
         const confirmed = await ui.runConfirmModal({
           title: `Eliminar rama "${name}"`,
@@ -671,8 +1027,22 @@ export function buildProgram(): Command {
       );
     });
 
-  // ---------- gyt pr ----------
-  const prCmd = program.command('pr').description('Gestion completa de Pull Requests (crear, editar, review, inbox, returned)');
+  // ---------- repos pr ----------
+  const prCmd = program
+    .command('pr')
+    .description('Gestion completa de Pull Requests (crear, editar, review, inbox, returned)')
+    .action(async () => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const { repoDir, repoName } = requireRepo(ctx);
+      if (!isTtyAvailable(rt) || rt.json) {
+        const pr = viewPr(repoDir, undefined, true);
+        emitOutput(rt, pr, `#${pr.number} ${pr.title} [${pr.state}] (${pr.headRefName} → ${pr.baseRefName}) ${pr.url}`);
+        return;
+      }
+      const ui = await loadUi();
+      await ui.runPrHub(ctx, repoDir, repoName);
+    });
 
   prCmd
     .command('create')
@@ -691,14 +1061,14 @@ export function buildProgram(): Command {
       const { repoDir, repoName } = requireRepo(ctx);
       const tty = isTtyAvailable(rt) && !rt.json;
       const branch = gitOut(repoDir, ['branch', '--show-current']);
-      if (!branch) throw new GytError('HEAD desacoplado.');
+      if (!branch) throw new ReposError('HEAD desacoplado.');
       const base = cmdOpts.base || ctx.config.protectedBranches[0] || 'main';
 
       let title: string | undefined = cmdOpts.title;
       let body: string | undefined = cmdOpts.body;
       if (tty && title === undefined && body === undefined && !cmdOpts.bodyFile) {
         const ui = await loadUi();
-        const input = await ui.promptPrMeta({ header: `gyt pr create · ${repoName} (${branch} → ${base})`, defaultTitle: branch });
+        const input = await ui.promptPrMeta({ header: `repos pr create · ${repoName} (${branch} → ${base})`, defaultTitle: branch });
         if (!input) return;
         title = input.title;
         body = input.body;
@@ -749,12 +1119,12 @@ export function buildProgram(): Command {
 
       if (!hasAnyFlag) {
         if (!tty) {
-          throw new GytError('Indica al menos una opcion (--title, --body, --body-file, --ready, --draft, --reviewer, --assignee).', EXIT_USAGE);
+          throw new ReposError('Indica al menos una opcion (--title, --body, --body-file, --ready, --draft, --reviewer, --assignee).', EXIT_USAGE);
         }
         const current = viewPr(repoDir, prArg, false);
         const ui = await loadUi();
         const input = await ui.promptPrMeta({
-          header: `gyt pr edit · ${repoName} · #${current.number}`,
+          header: `repos pr edit · ${repoName} · #${current.number}`,
           defaultTitle: current.title,
           defaultBody: current.body || '',
         });
@@ -810,7 +1180,7 @@ export function buildProgram(): Command {
       const tty = isTtyAvailable(rt) && !rt.json;
 
       if (!cmdOpts.reviewer) {
-        if (!tty) throw new GytError('Sin TTY debes indicar --reviewer <usuario>.', EXIT_USAGE);
+        if (!tty) throw new ReposError('Sin TTY debes indicar --reviewer <usuario>.', EXIT_USAGE);
         const ui = await loadUi();
         await ui.runPrReviewFlow(ctx, repoDir, repoName, {
           title: cmdOpts.title,
@@ -891,7 +1261,7 @@ export function buildProgram(): Command {
         return;
       }
       if (cmdOpts.return) {
-        if (!cmdOpts.reason) throw new GytError('Al usar --return debes indicar --reason "<motivo>".', EXIT_USAGE);
+        if (!cmdOpts.reason) throw new ReposError('Al usar --return debes indicar --reason "<motivo>".', EXIT_USAGE);
         const pr = findPr(cmdOpts.return);
         const res = returnPr(repoDir, pr, me, cmdOpts.reason, !tty);
         emitOutput(rt, res, fmt.green(`✓ PR #${res.number} devuelto${res.author ? ` a @${res.author}` : ''}.`));
@@ -955,46 +1325,9 @@ export function buildProgram(): Command {
       );
     });
 
-  // ---------- gyt repo ----------
-  const repoCmd = program
-    .command('repo')
-    .alias('repos')
-    .description('Gestion multi-repositorio (workspace, clonado, sync, clean, terminal)')
-    .action(async () => {
-      const rt = getRuntime(program);
-      let ctx = getCtx(rt);
-      if (!isTtyAvailable(rt) || rt.json) {
-        const rows = getRepoDashboardRows(ctx);
-        emitOutput(
-          rt,
-          {
-            mode: ctx.mode,
-            org: ctx.config.org,
-            rootDir: ctx.rootDir,
-            rootRepo: ctx.mode === 'root' ? ctx.rootName : (ctx.orgMeta?.rootRepo ?? null),
-            needsRootRepoPrompt: ctx.needsRootRepoPrompt,
-            repos: rows,
-          },
-          rows.length
-            ? rows
-                .map(
-                  (r) =>
-                    `${r.visible ? '[x]' : '[ ]'} ${r.name.padEnd(22)} ${r.downloaded ? r.branch : '(no descargado)'}${r.focus ? ` focus:${r.focus}` : ''}`
-                )
-                .join('\n')
-            : 'No hay repos de trabajo configurados.'
-        );
-        return;
-      }
-      const ui = await loadUi();
-      if (ctx.mode === 'standalone' && ctx.needsRootRepoPrompt) {
-        await ui.runRootRepoPrompt(ctx);
-        ctx = getCtx(rt);
-      }
-      await ui.runRepoDashboard(ctx);
-    });
+  // ---------- multi-repo commands (top-level under "repos") ----------
 
-  repoCmd
+  program
     .command('select')
     .description('Seleccionar/clonar repositorios de trabajo de la organizacion')
     .option('--add <repo>', 'Agregar y clonar repo (repetible)', collect, [])
@@ -1008,7 +1341,7 @@ export function buildProgram(): Command {
       const toRemove = cmdOpts.remove as string[];
 
       if (!toAdd.length && !toRemove.length) {
-        if (!tty) throw new GytError('Sin TTY usa --add <repo> y/o --remove <repo>.', EXIT_USAGE);
+        if (!tty) throw new ReposError('Sin TTY usa --add <repo> y/o --remove <repo>.', EXIT_USAGE);
         const ui = await loadUi();
         await ui.runRepoSelector(ctx);
         return;
@@ -1036,7 +1369,7 @@ export function buildProgram(): Command {
       );
     });
 
-  repoCmd
+  program
     .command('show <repos...>')
     .description('Mostrar uno o mas repos en el archivo .code-workspace')
     .action((repos: string[]) => {
@@ -1047,7 +1380,7 @@ export function buildProgram(): Command {
       emitOutput(rt, { shown: repos }, fmt.green(`Visibles en workspace: ${repos.join(', ')}`));
     });
 
-  repoCmd
+  program
     .command('hide <repos...>')
     .description('Ocultar uno o mas repos del archivo .code-workspace')
     .action((repos: string[]) => {
@@ -1058,7 +1391,7 @@ export function buildProgram(): Command {
       emitOutput(rt, { hidden: repos }, fmt.green(`Ocultos en workspace: ${repos.join(', ')}`));
     });
 
-  repoCmd
+  program
     .command('update')
     .description('Actualizar catalogo de repositorios de la organizacion desde GitHub')
     .action(() => {
@@ -1067,11 +1400,11 @@ export function buildProgram(): Command {
       requireOrg(ctx);
       ensureInitializedState(ctx);
       const res = updateCloudRegistry(ctx, { nonInteractive: !isTtyAvailable(rt) });
-      if (!res.ok) throw new GytError(res.message, EXIT_ERROR, 'CLOUD_UPDATE_FAILED');
+      if (!res.ok) throw new ReposError(res.message, EXIT_ERROR, 'CLOUD_UPDATE_FAILED');
       emitOutput(rt, res, res.message);
     });
 
-  repoCmd
+  program
     .command('sync')
     .description('Sincronizar repos de trabajo (o todas sus ramas con --all --accept)')
     .option('--fetch-only', 'Solo hacer fetch sin pull')
@@ -1087,8 +1420,8 @@ export function buildProgram(): Command {
       if (cmdOpts.all) {
         if (!accepted) {
           if (!tty) {
-            throw new GytError(
-              'ADVERTENCIA: "gyt repo sync --all" actualiza TODAS las ramas locales con remoto en todos los repos de trabajo. Confirma pasando la flag --accept.',
+            throw new ReposError(
+              'ADVERTENCIA: "repos sync --all" actualiza TODAS las ramas locales con remoto en todos los repos de trabajo. Confirma pasando la flag --accept.',
               EXIT_USAGE,
               'ACCEPT_REQUIRED'
             );
@@ -1130,7 +1463,7 @@ export function buildProgram(): Command {
       emitOutput(rt, { fetchOnly: Boolean(cmdOpts.fetchOnly), results }, lines.join('\n') || 'No hay repos descargados.');
     });
 
-  repoCmd
+  program
     .command('clean')
     .description('Eliminar carpetas locales de repos eliminados o quitados de trabajo')
     .option('-y, --yes', 'Eliminar sin pedir confirmacion')
@@ -1151,7 +1484,7 @@ export function buildProgram(): Command {
 
       if (!yes) {
         if (!tty) {
-          throw new GytError(
+          throw new ReposError(
             `Se encontraron ${candidates.length} carpeta(s) (${candidates.map((c) => c.name).join(', ')}). Pasa -y/--yes para eliminarlas sin TTY.`,
             EXIT_USAGE,
             'CONFIRM_REQUIRED',
@@ -1180,7 +1513,7 @@ export function buildProgram(): Command {
       );
     });
 
-  repoCmd
+  program
     .command('ext')
     .description('Instalar extensiones recomendadas desde .vscode/extensions.json')
     .action(() => {
@@ -1195,7 +1528,7 @@ export function buildProgram(): Command {
       emitOutput(rt, res, msg);
     });
 
-  repoCmd
+  program
     .command('refresh')
     .description('Reaplicar enfoque por rama al archivo .code-workspace')
     .action(() => {
@@ -1205,7 +1538,7 @@ export function buildProgram(): Command {
       emitOutput(rt, { changed, workspaceFile: ctx.workspaceFile }, changed ? 'Workspace actualizado.' : 'Workspace sin cambios.');
     });
 
-  repoCmd
+  program
     .command('ignore')
     .description('Regenerar el bloque gestionado en .git/info/exclude (Modo A)')
     .action(() => {
@@ -1222,10 +1555,11 @@ export function buildProgram(): Command {
       );
     });
 
-  repoCmd
+  program
     .command('open [repo]')
-    .description('Abrir el workspace en el editor o abrir terminal en un repo especifico')
-    .action((repo?: string) => {
+    .description('Abrir el workspace en la misma ventana del editor o abrir terminal en un repo especifico')
+    .option('--new-window', 'Abrir el workspace en una ventana nueva en lugar de reutilizar la actual')
+    .action((repo: string | undefined, cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
       if (repo) {
@@ -1233,11 +1567,11 @@ export function buildProgram(): Command {
         emitOutput(rt, res, `Terminal cerrada (${res.label}).`);
         return;
       }
-      const msg = openWorkspaceInEditor(ctx);
-      emitOutput(rt, { workspaceFile: ctx.workspaceFile, editor: ctx.config.editor }, msg);
+      const msg = openWorkspaceInEditor(ctx, { newWindow: Boolean(cmdOpts.newWindow) });
+      emitOutput(rt, { workspaceFile: ctx.workspaceFile, editor: ctx.config.editor, newWindow: Boolean(cmdOpts.newWindow) }, msg);
     });
 
-  // ---------- gyt init ----------
+  // ---------- repos init ----------
   const initCmd = program
     .command('init')
     .description('Inicializar configuracion de organizacion, enlazar repo de unificacion, crear repo root o plantillas auto')
@@ -1308,8 +1642,8 @@ export function buildProgram(): Command {
       }
 
       if (!ctx.config.org) {
-        throw new GytError(
-          'Sin TTY indica --org <org> junto con --root-repo <repo>, --no-root-repo, o usa "gyt init root --org <org>".',
+        throw new ReposError(
+          'Sin TTY indica --org <org> junto con --root-repo <repo>, --no-root-repo, o usa "repos init root --org <org>".',
           EXIT_USAGE,
           'MISSING_ORG'
         );
@@ -1343,7 +1677,7 @@ export function buildProgram(): Command {
       const ctx = getCtx(rt);
       const org = String(cmdOpts.org || rt.orgOverride || ctx.config.org || '').trim();
       if (!org) {
-        throw new GytError('Indica la organizacion con --org <org>.', EXIT_USAGE, 'MISSING_ORG');
+        throw new ReposError('Indica la organizacion con --org <org>.', EXIT_USAGE, 'MISSING_ORG');
       }
       const baseDir = cmdOpts.dir
         ? path.resolve(cmdOpts.dir)
@@ -1384,7 +1718,7 @@ export function buildProgram(): Command {
       const a = createAutoTemplate(repoDir, yes);
       const r = createAutoRepoTemplate(repoDir, yes);
       if ((a.existed && !a.created) || (r.existed && !r.created)) {
-        throw new GytError('auto.json o auto-repo.json ya existen. Usa -y para sobrescribir.', EXIT_ERROR, 'FILE_EXISTS');
+        throw new ReposError('auto.json o auto-repo.json ya existen. Usa -y para sobrescribir.', EXIT_ERROR, 'FILE_EXISTS');
       }
       emitOutput(
         rt,
@@ -1410,12 +1744,345 @@ export function buildProgram(): Command {
       const { repoDir } = requireRepo(ctx);
       const r = createAutoRepoTemplate(repoDir, yes);
       if (r.existed && !r.created) {
-        throw new GytError('auto-repo.json ya existe. Usa -y para sobrescribir.', EXIT_ERROR, 'FILE_EXISTS');
+        throw new ReposError('auto-repo.json ya existe. Usa -y para sobrescribir.', EXIT_ERROR, 'FILE_EXISTS');
       }
       emitOutput(rt, r, fmt.green(`✓ Plantilla creada: ${r.file}`));
     });
 
-  // ---------- gyt docs ----------
+  // ---------- repos setup ----------
+  program
+    .command('setup')
+    .description('Verificar y configurar requisitos previos (git, gh, sesion de GitHub y user.name/email)')
+    .option('--check', 'Solo comprobar requisitos sin abrir asistente ni guardar cambios')
+    .option('--from-gh', 'Configurar git config --global user.name y user.email desde gh')
+    .option('--name <name>', 'Configurar git config --global user.name')
+    .option('--email <email>', 'Configurar git config --global user.email')
+    .option('--reset', 'Reiniciar la marca de verificacion inicial para volver a comprobar al arrancar')
+    .action(async (cmdOpts) => {
+      const rt = getRuntime(program);
+      const tty = isTtyAvailable(rt) && !rt.json;
+
+      if (cmdOpts.reset) {
+        const removed = resetSetupRecord();
+        emitOutput(
+          rt,
+          { reset: true, existed: removed },
+          removed
+            ? fmt.green('Verificacion inicial reiniciada: se comprobara nuevamente en el proximo arranque.')
+            : 'No habia verificacion inicial guardada.'
+        );
+        return;
+      }
+
+      if (cmdOpts.fromGh) {
+        const id = configureGitIdentityFromGh();
+        const report = checkPrerequisites();
+        if (report.ok) saveSetupRecord(report);
+        emitOutput(
+          rt,
+          { identity: id, report },
+          fmt.green(`✓ Identidad Git configurada desde GitHub: ${id.name} <${id.email}>`)
+        );
+        return;
+      }
+
+      if (cmdOpts.name || cmdOpts.email) {
+        const current = checkPrerequisites();
+        const id = setGitGlobalIdentity(
+          String(cmdOpts.name || current.gitName || ''),
+          String(cmdOpts.email || current.gitEmail || '')
+        );
+        const report = checkPrerequisites();
+        if (report.ok) saveSetupRecord(report);
+        emitOutput(
+          rt,
+          { identity: id, report },
+          fmt.green(`✓ Identidad global de Git guardada: ${id.name} <${id.email}>`)
+        );
+        return;
+      }
+
+      if (cmdOpts.check || !tty) {
+        const report = checkPrerequisites();
+        if (report.ok && !cmdOpts.check) saveSetupRecord(report);
+        const lines = [
+          fmt.bold('Verificacion del entorno (repos setup):'),
+          ...report.checks.map(
+            (c) =>
+              `  ${c.ok ? fmt.green('✓') : fmt.red('✖')} ${c.label.padEnd(36)} ${c.detail}${c.hint ? `\n      ${fmt.yellow(c.hint)}` : ''}`
+          ),
+        ];
+        if (!report.ok && !cmdOpts.check) {
+          throw new ReposError(lines.join('\n'), EXIT_ERROR, 'PREREQ_FAILED', report);
+        }
+        emitOutput(rt, report, lines.join('\n'));
+        if (cmdOpts.check && !report.ok) process.exitCode = EXIT_ERROR;
+        return;
+      }
+
+      const ui = await loadUi();
+      const res = await ui.runSetupWizard();
+      if (res.ok) {
+        console.log(fmt.green('✓ Entorno verificado y listo para usar repos.'));
+      } else {
+        throw new ReposError(
+          'Quedaron requisitos pendientes por configurar. Vuelve a ejecutar "repos setup".',
+          EXIT_ERROR,
+          'PREREQ_FAILED',
+          res.report
+        );
+      }
+    });
+
+  // ---------- repos config ----------
+  const parseCsvList = (raw: string): string[] => {
+    const t = raw.trim();
+    if (!t || t.toLowerCase() === 'none' || t.toLowerCase() === 'clear') return [];
+    return t
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  };
+
+  const resolveConfigTarget = (ctx: WorkspaceContext, repoOpt?: string): ConfigTargetRepo => {
+    const targets = listConfigurableRepos(ctx);
+    if (!targets.length) {
+      throw new ReposError('No se encontraron repositorios configurables en este workspace.', EXIT_ERROR, 'NO_REPOS');
+    }
+    if (repoOpt) {
+      const q = repoOpt.trim();
+      if (q.toLowerCase() === 'root') {
+        const root = targets.find((t) => t.isRoot);
+        if (!root) {
+          throw new ReposError(
+            'No hay repositorio padre (root) configurado en este workspace.',
+            EXIT_ERROR,
+            'NO_ROOT_REPO'
+          );
+        }
+        return root;
+      }
+      const match = targets.find((t) => t.name === q);
+      if (!match) {
+        throw new ReposError(
+          `Repo "${q}" no encontrado. Disponibles: ${targets.map((t) => (t.isRoot ? `${t.name} (root)` : t.name)).join(', ')}`,
+          EXIT_USAGE,
+          'REPO_NOT_FOUND'
+        );
+      }
+      return match;
+    }
+    if (ctx.repoDir) {
+      const resolved = path.resolve(ctx.repoDir);
+      const cur = targets.find((t) => path.resolve(t.dir) === resolved);
+      if (cur) return cur;
+    }
+    return targets[0];
+  };
+
+  const resolveTargetBranch = (target: ConfigTargetRepo, branchOpt?: string): string => {
+    const b = (branchOpt || '').trim() || (target.currentBranch !== '(detached)' ? target.currentBranch : '');
+    if (!b) {
+      throw new ReposError(
+        `HEAD desacoplado en "${target.name}". Indica la rama con --branch <rama>.`,
+        EXIT_USAGE,
+        'MISSING_BRANCH'
+      );
+    }
+    return b;
+  };
+
+  const formatSnapshotText = (snap: BranchConfigSnapshot): string => {
+    if (snap.kind === 'root') {
+      const c = snap.config;
+      const ignoreKeys = Object.keys(c.ignoreFiles || {});
+      return [
+        fmt.bold(`[root] ${snap.repoName} · rama ${snap.branch}${snap.configExists ? '' : ' (repos.config.json aun no existe)'}`),
+        `  org:               ${c.org || '(sin definir)'}`,
+        `  editor:            ${c.editor}`,
+        `  focusGuard:        ${c.focusGuard}`,
+        `  workspaceFile:     ${c.workspaceFile}`,
+        `  commit.separator:  ${c.commit.separator}`,
+        `  protectedBranches: ${c.protectedBranches.join(', ') || '(ninguna)'}`,
+        `  exclude:           ${c.exclude.join(', ') || '(ninguno)'}`,
+        `  include:           ${c.include ? c.include.join(', ') : '(todos)'}`,
+        `  ignoreFiles:       ${
+          ignoreKeys.length
+            ? ignoreKeys.map((k) => `${k}: [${c.ignoreFiles[k].join(', ')}]`).join(' · ')
+            : '(ninguno)'
+        }`,
+      ].join('\n');
+    }
+    return [
+      fmt.bold(`${snap.repoName} · rama ${snap.branch}`),
+      `  stack / framework: ${snap.stack}${snap.detectedStack ? ` (detectado: ${snap.detectedStack})` : ''}`,
+      `  auto-repo.json:    ${snap.autoRepoManager || '(ninguno)'}${snap.detectedManager ? ` (detectado: ${snap.detectedManager})` : ''}`,
+      `  commands_down:     ${snap.commandsDown.join(', ') || '(ninguno)'}`,
+      `  commands_commit:   ${snap.commandsCommit.join(', ') || '(ninguno)'}`,
+      `  commands_up:       ${snap.commandsUp.join(', ') || '(ninguno)'}`,
+      `  auto.message:      ${snap.autoMessage || '(por defecto)'}`,
+      `  focusPins:         ${snap.focusPins.join(', ') || '(ninguno)'}`,
+      `  toPins:            ${snap.toPins.join(', ') || '(ninguno)'}`,
+      `  foco inicial rama: ${snap.branchDefaultFocus || '(ninguno)'}`,
+    ].join('\n');
+  };
+
+  const configCmd = program
+    .command('config')
+    .description('Panel interactivo (root + sub-repos por rama) para editar, commitear y subir configuraciones')
+    .option('--repo <name>', 'Preseleccionar repo ("root" o nombre del sub-repo)')
+    .option('--branch <branch>', 'Preseleccionar rama')
+    .action(async (cmdOpts) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const tty = isTtyAvailable(rt) && !rt.json;
+      if (!tty) {
+        const targets = listConfigurableRepos(ctx);
+        const payload = {
+          mode: ctx.mode,
+          org: ctx.config.org || null,
+          repos: targets,
+          effectiveConfig: ctx.config,
+        };
+        const lines = [
+          fmt.bold('Repositorios configurables (root primero):'),
+          ...targets.map(
+            (t) => `  ${t.isRoot ? fmt.cyan('[root] ') : '       '}${t.name.padEnd(24)} (${t.currentBranch})`
+          ),
+          fmt.dim('Usa "repos config show --repo <root|repo> --branch <rama>" o "repos config set <clave> <valor>".'),
+        ];
+        emitOutput(rt, payload, lines.join('\n'));
+        return;
+      }
+      const ui = await loadUi();
+      await ui.runConfigPanel(ctx, {
+        initialRepo: cmdOpts.repo ? String(cmdOpts.repo) : undefined,
+        initialBranch: cmdOpts.branch ? String(cmdOpts.branch) : undefined,
+      });
+    });
+
+  configCmd
+    .command('show')
+    .description('Mostrar la configuracion de un repo (root o sub-repo) en una rama especifica')
+    .option('--repo <name>', 'Repo objetivo ("root" o nombre del sub-repo)')
+    .option('--branch <branch>', 'Rama a inspeccionar (por defecto rama actual)')
+    .action((cmdOpts) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const parentOpts = configCmd.opts();
+      const target = resolveConfigTarget(ctx, cmdOpts.repo ?? parentOpts.repo);
+      const branch = resolveTargetBranch(target, cmdOpts.branch ?? parentOpts.branch);
+      const snap = loadBranchConfigSnapshot(ctx, target, branch);
+      emitOutput(rt, snap, formatSnapshotText(snap));
+    });
+
+  configCmd
+    .command('set <key> <value>')
+    .description('Editar/crear configuracion en una rama especifica, hacer commit y subir a origin')
+    .option('--repo <name>', 'Repo objetivo ("root" o nombre del sub-repo)')
+    .option('--branch <branch>', 'Rama donde guardar la configuracion (por defecto rama actual)')
+    .option('--no-push', 'Guardar y commitear solo en local sin hacer push al remoto')
+    .action((key: string, value: string, cmdOpts) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const parentOpts = configCmd.opts();
+      const target = resolveConfigTarget(ctx, cmdOpts.repo ?? parentOpts.repo);
+      const branch = resolveTargetBranch(target, cmdOpts.branch ?? parentOpts.branch);
+      const k = key.trim();
+      const v = value.trim();
+
+      let patch: RootConfigPatch | SubRepoConfigPatch;
+
+      if (target.isRoot) {
+        const p: RootConfigPatch = {};
+        if (k === 'editor') p.editor = v;
+        else if (k === 'workspaceFile') p.workspaceFile = v;
+        else if (k === 'protectedBranches') p.protectedBranches = parseCsvList(v);
+        else if (k === 'exclude') p.exclude = parseCsvList(v);
+        else if (k === 'include') p.include = v.toLowerCase() === 'null' || v.toLowerCase() === 'none' ? null : parseCsvList(v);
+        else if (k === 'focusGuard') {
+          const mode = v.toLowerCase();
+          if (mode !== 'off' && mode !== 'warn' && mode !== 'block') {
+            throw new ReposError('focusGuard debe ser: off, warn o block.', EXIT_USAGE, 'INVALID_VALUE');
+          }
+          p.focusGuard = mode;
+        } else if (k === 'commit.separator') {
+          p.commitSeparator = v || '/';
+        } else if (k.startsWith('ignoreFiles.')) {
+          const repoKey = k.slice('ignoreFiles.'.length).trim();
+          if (!repoKey) throw new ReposError('Usa ignoreFiles.<repo> o ignoreFiles.*', EXIT_USAGE);
+          const cur = loadBranchConfigSnapshot(ctx, target, branch);
+          const nextMap = cur.kind === 'root' ? { ...cur.config.ignoreFiles } : {};
+          const list = parseCsvList(v);
+          if (list.length) nextMap[repoKey] = list;
+          else delete nextMap[repoKey];
+          p.ignoreFiles = nextMap;
+        } else {
+          throw new ReposError(
+            `Clave no soportada para [root]: "${k}". Claves validas: editor, workspaceFile, protectedBranches, exclude, include, focusGuard, commit.separator, ignoreFiles.<repo>.`,
+            EXIT_USAGE,
+            'INVALID_CONFIG_KEY'
+          );
+        }
+        patch = p;
+      } else {
+        const p: SubRepoConfigPatch = {};
+        if (k === 'stack' || k === 'framework') {
+          const norm = v.toLowerCase();
+          const valid = REPO_STACK_OPTIONS.find((o) => o.key === norm);
+          if (!valid) {
+            throw new ReposError(
+              `Stack desconocido: "${v}". Opciones validas: ${REPO_STACK_OPTIONS.map((o) => o.key).join(', ')}.`,
+              EXIT_USAGE,
+              'INVALID_VALUE'
+            );
+          }
+          p.stack = valid.key as RepoStack;
+        } else if (k === 'auto-repo' || k === 'autoRepo') {
+          p.autoRepoManager = !v || v.toLowerCase() === 'none' || v.toLowerCase() === 'off' ? null : v.toLowerCase();
+        } else if (k === 'auto.commands_up' || k === 'commands_up') {
+          p.commandsUp = parseCsvList(v);
+        } else if (k === 'auto.commands_down' || k === 'commands_down') {
+          p.commandsDown = parseCsvList(v);
+        } else if (k === 'auto.commands_commit' || k === 'commands_commit') {
+          p.commandsCommit = parseCsvList(v);
+        } else if (k === 'auto.message') {
+          p.autoMessage = v.toLowerCase() === 'none' || v.toLowerCase() === 'clear' ? '' : v;
+        } else if (k === 'focusPins') {
+          p.focusPins = parseCsvList(v);
+        } else if (k === 'toPins') {
+          p.toPins = parseCsvList(v);
+        } else if (k === 'focus' || k === 'branchDefaultFocus') {
+          p.branchDefaultFocus = !v || v.toLowerCase() === 'none' || v.toLowerCase() === 'clear' ? null : v;
+        } else {
+          throw new ReposError(
+            `Clave no soportada para sub-repo: "${k}". Claves validas: stack, auto-repo, auto.commands_up, auto.commands_down, auto.commands_commit, auto.message, focusPins, toPins, focus.`,
+            EXIT_USAGE,
+            'INVALID_CONFIG_KEY'
+          );
+        }
+        patch = p;
+      }
+
+      const res = saveAndPushBranchConfig(ctx, target, branch, patch, {
+        push: cmdOpts.push !== false,
+        nonInteractive: !isTtyAvailable(rt),
+      });
+
+      const lines = [
+        res.committed
+          ? res.pushed
+            ? fmt.green(`✓ ${res.repoName} (${res.branch}): guardado, commiteado y subido (${res.commitSha})`)
+            : fmt.green(`✓ ${res.repoName} (${res.branch}): guardado y commiteado en local (${res.commitSha})`)
+          : fmt.yellow(`Sin cambios nuevos en ${res.repoName} (${res.branch}).`),
+        res.filesTouched.length ? fmt.dim(`  Archivos: ${res.filesTouched.join(', ')}`) : '',
+        res.pushWarning ? fmt.yellow(`  Aviso push: ${res.pushWarning}`) : '',
+      ].filter(Boolean);
+
+      emitOutput(rt, res, lines.join('\n'));
+    });
+
+  // ---------- repos docs ----------
   program
     .command('docs')
     .description('Generar o actualizar CLI_CONFIG_GUIDE.md en la raiz del workspace')
@@ -1424,6 +2091,13 @@ export function buildProgram(): Command {
       const ctx = getCtx(rt);
       const res = generateDocsGuide(ctx);
       emitOutput(rt, { file: res.file }, fmt.green(`✓ Documentacion generada en: ${res.file}`));
+    });
+
+  // ---------- internal silent Nx root auto-install worker (hidden) ----------
+  program
+    .command('__nx-sync <repoDir>', { hidden: true })
+    .action((repoDir: string) => {
+      runNxRootInstallSync(repoDir);
     });
 
   return program;

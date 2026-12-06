@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isRepoAllowed, normalizeRelPath, parseJsonc } from './config.ts';
+import { isRepoAllowed, loadBranchDefaultFocus, normalizeRelPath, parseJsonc } from './config.ts';
 import { git } from './exec.ts';
-import { EXIT_ERROR, GytError, LocalState, WorkspaceContext } from './types.ts';
+import { triggerNxAutoInstall } from './nx.ts';
+import { EXIT_ERROR, ReposError, LocalState, WorkspaceContext } from './types.ts';
 
 const cmp = (a: string, b: string) => a.localeCompare(b);
 const uniq = (a: string[]) => [...new Set(a)];
@@ -10,6 +11,8 @@ const uniq = (a: string[]) => [...new Set(a)];
 const EXCLUDE_START = '# >>> repos-cli (gestionado, no editar) >>>';
 const EXCLUDE_END = '# <<< repos-cli <<<';
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const UNFOCUS_OVERRIDE = '.';
 
 export function cleanFocusMap(raw: unknown): Record<string, Record<string, string>> {
   const out: Record<string, Record<string, string>> = {};
@@ -19,8 +22,12 @@ export function cleanFocusMap(raw: unknown): Record<string, Record<string, strin
     const clean: Record<string, string> = {};
     for (const [b, sub] of Object.entries(branches as Record<string, unknown>)) {
       if (typeof sub === 'string' && sub.trim()) {
-        const norm = normalizeRelPath(sub);
-        if (norm) clean[b] = norm;
+        if (sub.trim() === UNFOCUS_OVERRIDE) {
+          clean[b] = UNFOCUS_OVERRIDE;
+        } else {
+          const norm = normalizeRelPath(sub);
+          if (norm) clean[b] = norm;
+        }
       }
     }
     if (Object.keys(clean).length) out[repo] = clean;
@@ -144,7 +151,9 @@ export function focusSubfolderFor(
   branch: string,
   state: LocalState | null
 ): string | null {
-  const sub = state?.focus?.[repo]?.[branch];
+  const localEntry = state?.focus?.[repo]?.[branch];
+  if (localEntry === UNFOCUS_OVERRIDE) return null;
+  const sub = localEntry || loadBranchDefaultFocus(getRepoPath(ctx, repo), branch);
   if (!sub) return null;
   const clean = normalizeRelPath(sub);
   if (!clean || clean === '.' || clean.split('/').some((p) => !p || p === '.' || p === '..')) return null;
@@ -214,7 +223,7 @@ export function updateWorkspace(
     try {
       ws = parseJsonc<WorkspaceDoc>(text);
     } catch {
-      throw new GytError(
+      throw new ReposError(
         `No se pudo leer ${ctx.config.workspaceFile}; no se modifica.`,
         EXIT_ERROR,
         'WORKSPACE_PARSE_ERROR'
@@ -282,7 +291,7 @@ export function getVisibleRepos(ctx: WorkspaceContext): Set<string> {
 }
 
 export function setRepoVisible(ctx: WorkspaceContext, repo: string, on: boolean): boolean {
-  return updateWorkspace(ctx, (folders, state) => {
+  const changed = updateWorkspace(ctx, (folders, state) => {
     const has = folders.some((f) => repoOfFolder(ctx, f) === repo);
     if (on && !has) folders.push(folderFor(ctx, repo, state) || defaultFolder(ctx, repo));
     if (!on) {
@@ -291,6 +300,10 @@ export function setRepoVisible(ctx: WorkspaceContext, repo: string, on: boolean)
       }
     }
   });
+  if (on) {
+    triggerNxAutoInstall(getRepoPath(ctx, repo));
+  }
+  return changed;
 }
 
 export function ensureInitializedState(ctx: WorkspaceContext): {

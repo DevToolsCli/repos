@@ -31,8 +31,8 @@ type TargetSpec = {
 };
 
 const ALL_TARGETS: TargetSpec[] = [
-  { key: 'linux', bunTarget: 'bun-linux-x64', outfile: path.join(distDir, 'gyt') },
-  { key: 'windows', bunTarget: 'bun-windows-x64', outfile: path.join(distDir, 'gyt.exe') },
+  { key: 'linux', bunTarget: 'bun-linux-x64', outfile: path.join(distDir, 'repos') },
+  { key: 'windows', bunTarget: 'bun-windows-x64', outfile: path.join(distDir, 'repos.exe') },
 ];
 
 const targetArg = process.argv.find((a) => a.startsWith('--target='));
@@ -55,7 +55,7 @@ for (const t of targets) {
     define: {
       'process.env.NODE_ENV': JSON.stringify('production'),
       'process.env.DEV': JSON.stringify('false'),
-      '__GYT_VERSION__': JSON.stringify(pkg.version),
+      '__REPOS_VERSION__': JSON.stringify(pkg.version),
     },
     compile: {
       target: t.bunTarget,

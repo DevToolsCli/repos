@@ -3,12 +3,16 @@ import path from 'node:path';
 import { loadAutoConfig, runAutoRepoInstall, runNpmScripts } from './auto.ts';
 import {
   BASE_BRANCHES,
+  branchFocusFilePath,
   gitPathFor,
-  loadRepoGytConfig,
+  loadBranchDefaultFocus,
+  loadRepoPinsConfig,
   normalizeRelPath,
-  saveRepoGytConfig,
+  saveBranchDefaultFocus,
+  saveRepoPinsConfig,
 } from './config.ts';
 import { git, gitOut } from './exec.ts';
+import { recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
 import {
   createPr,
   loadPrCache,
@@ -16,14 +20,14 @@ import {
   resolveBranchPr,
   savePrCacheEntry,
 } from './prs.ts';
-import { loadState, saveState, updateWorkspace } from './state.ts';
+import { focusSubfolderFor, loadState, saveState, UNFOCUS_OVERRIDE, updateWorkspace } from './state.ts';
 import {
   BranchInfo,
   EXIT_CONFLICT,
   EXIT_ERROR,
   EXIT_USAGE,
   FileChange,
-  GytError,
+  ReposError,
   PrCacheEntry,
   WorkspaceContext,
 } from './types.ts';
@@ -250,6 +254,26 @@ export function listBranches(repoDir: string): BranchInfo[] {
     }
   }
 
+  if (locals.length === 0 && remotes.length === 0) {
+    const unborn = gitOut(repoDir, ['branch', '--show-current']);
+    if (unborn) {
+      return [
+        {
+          name: unborn,
+          when: 'sin commits',
+          current: true,
+          hasLocal: true,
+          hasRemote: false,
+          remoteOnly: false,
+          ahead: 0,
+          behind: 0,
+          uncommitted: dirtyCount,
+          unpushed: dirtyCount,
+        },
+      ];
+    }
+  }
+
   const haveLocal = new Set(locals.map((b) => b.name));
   const haveRemote = new Set(remotes.map((b) => b.name));
 
@@ -257,9 +281,12 @@ export function listBranches(repoDir: string): BranchInfo[] {
     ...locals.map((b) => {
       const hasRemote = haveRemote.has(b.name);
       let ahead = b.ahead;
+      let behind = b.behind;
       if (!b.track && hasRemote) {
-        const cnt = gitOut(repoDir, ['rev-list', '--count', `origin/${b.name}..${b.name}`]);
-        if (cnt && !Number.isNaN(Number(cnt))) ahead = Number(cnt);
+        const cntA = gitOut(repoDir, ['rev-list', '--count', `origin/${b.name}..${b.name}`]);
+        if (cntA && !Number.isNaN(Number(cntA))) ahead = Number(cntA);
+        const cntB = gitOut(repoDir, ['rev-list', '--count', `${b.name}..origin/${b.name}`]);
+        if (cntB && !Number.isNaN(Number(cntB))) behind = Number(cntB);
       } else if (!b.track && !hasRemote) {
         const cnt = gitOut(repoDir, ['rev-list', '--count', b.name, '--not', '--remotes=origin']);
         if (cnt && !Number.isNaN(Number(cnt))) ahead = Number(cnt);
@@ -273,7 +300,7 @@ export function listBranches(repoDir: string): BranchInfo[] {
         hasRemote,
         remoteOnly: false,
         ahead,
-        behind: b.behind,
+        behind,
         uncommitted,
         unpushed: ahead + uncommitted,
       };
@@ -300,9 +327,19 @@ export function switchBranch(
   repoDir: string,
   branchName: string,
   opts: { fetch?: boolean; nonInteractive?: boolean } = {}
-): { branch: string; alreadyCurrent: boolean } {
+): { branch: string; alreadyCurrent: boolean; focus: string | null; targetDir: string } {
+  const repoName = path.basename(repoDir);
   const current = gitOut(repoDir, ['branch', '--show-current']);
-  if (current === branchName) return { branch: branchName, alreadyCurrent: true };
+  if (current === branchName) {
+    triggerNxAutoInstall(repoDir);
+    const focus = focusSubfolderFor(ctx, repoName, branchName, loadState(ctx));
+    return {
+      branch: branchName,
+      alreadyCurrent: true,
+      focus,
+      targetDir: focus ? path.join(repoDir, focus) : repoDir,
+    };
+  }
 
   if (opts.fetch) {
     git(repoDir, ['fetch', '--prune'], { nonInteractive: opts.nonInteractive });
@@ -311,13 +348,13 @@ export function switchBranch(
   const hasLocal = git(repoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${branchName}`]).ok;
   const hasRemote = git(repoDir, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${branchName}`]).ok;
   if (!hasLocal && !hasRemote) {
-    throw new GytError(`La rama "${branchName}" no existe en local ni en origin.`, EXIT_ERROR, 'BRANCH_NOT_FOUND');
+    throw new ReposError(`La rama "${branchName}" no existe en local ni en origin.`, EXIT_ERROR, 'BRANCH_NOT_FOUND');
   }
 
   const args = hasLocal ? ['checkout', branchName] : ['checkout', '--track', `origin/${branchName}`];
   const r = git(repoDir, args, { nonInteractive: opts.nonInteractive });
   if (!r.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudo cambiar a "${branchName}": ${(r.stderr || r.stdout).trim()}`,
       EXIT_ERROR,
       'CHECKOUT_FAILED'
@@ -328,7 +365,14 @@ export function switchBranch(
   } catch {
     /* ignore */
   }
-  return { branch: branchName, alreadyCurrent: false };
+  triggerNxAutoInstall(repoDir);
+  const focus = focusSubfolderFor(ctx, repoName, branchName, loadState(ctx));
+  return {
+    branch: branchName,
+    alreadyCurrent: false,
+    focus,
+    targetDir: focus ? path.join(repoDir, focus) : repoDir,
+  };
 }
 
 export interface CreateBranchOptions {
@@ -358,31 +402,31 @@ export function createBranch(
 ): CreateBranchResult {
   const { branch } = opts;
   const nonInteractive = opts.nonInteractive ?? true;
-  if (!branch) throw new GytError('Falta el nombre de la rama.', EXIT_USAGE, 'MISSING_BRANCH');
+  if (!branch) throw new ReposError('Falta el nombre de la rama.', EXIT_USAGE, 'MISSING_BRANCH');
   if (!git(repoDir, ['check-ref-format', '--branch', branch]).ok) {
-    throw new GytError(`"${branch}" no es un nombre de rama valido.`, EXIT_USAGE, 'INVALID_BRANCH_NAME');
+    throw new ReposError(`"${branch}" no es un nombre de rama valido.`, EXIT_USAGE, 'INVALID_BRANCH_NAME');
   }
 
   const current = gitOut(repoDir, ['branch', '--show-current']);
   if (!current) {
-    throw new GytError('El HEAD esta desacoplado (detached). Cambia a una rama antes de crear otra.', EXIT_ERROR);
+    throw new ReposError('El HEAD esta desacoplado (detached). Cambia a una rama antes de crear otra.', EXIT_ERROR);
   }
   const base = opts.base || current;
 
   if (!git(repoDir, ['remote', 'get-url', 'origin']).ok) {
-    throw new GytError('Este repo no tiene remoto "origin".', EXIT_ERROR, 'NO_ORIGIN');
+    throw new ReposError('Este repo no tiene remoto "origin".', EXIT_ERROR, 'NO_ORIGIN');
   }
   if (git(repoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).ok) {
-    throw new GytError(`La rama "${branch}" ya existe en local.`, EXIT_ERROR, 'BRANCH_EXISTS');
+    throw new ReposError(`La rama "${branch}" ya existe en local.`, EXIT_ERROR, 'BRANCH_EXISTS');
   }
   const remoteCheck = git(repoDir, ['ls-remote', '--exit-code', '--heads', 'origin', branch], {
     nonInteractive: true,
   });
   if (remoteCheck.status === 0) {
-    throw new GytError(`La rama "${branch}" ya existe en origin.`, EXIT_ERROR, 'REMOTE_BRANCH_EXISTS');
+    throw new ReposError(`La rama "${branch}" ya existe en origin.`, EXIT_ERROR, 'REMOTE_BRANCH_EXISTS');
   }
   if (!git(repoDir, ['diff', '--cached', '--quiet']).ok) {
-    throw new GytError(
+    throw new ReposError(
       'Hay cambios en stage (git add). Haz commit o quitalos con "git restore --staged ." antes de crear la rama.',
       EXIT_ERROR,
       'STAGED_CHANGES'
@@ -395,12 +439,12 @@ export function createBranch(
   const ckArgs = opts.base && opts.base !== current ? ['checkout', '-b', branch, opts.base] : ['checkout', '-b', branch];
   const ck = git(repoDir, ckArgs, { nonInteractive });
   if (!ck.ok) {
-    throw new GytError(`Fallo git checkout -b: ${(ck.stderr || ck.stdout).trim()}`, EXIT_ERROR);
+    throw new ReposError(`Fallo git checkout -b: ${(ck.stderr || ck.stdout).trim()}`, EXIT_ERROR);
   }
 
   const cm = git(repoDir, ['commit', '--allow-empty', '-m', commitMessage], { nonInteractive });
   if (!cm.ok) {
-    throw new GytError(
+    throw new ReposError(
       `Fallo el commit inicial vacio en "${branch}": ${(cm.stderr || cm.stdout).trim()}`,
       EXIT_ERROR
     );
@@ -408,7 +452,7 @@ export function createBranch(
 
   const ps = git(repoDir, ['push', '-u', 'origin', branch], { nonInteractive });
   if (!ps.ok) {
-    throw new GytError(
+    throw new ReposError(
       `Fallo git push -u origin ${branch}: ${(ps.stderr || ps.stdout).trim()}`,
       EXIT_ERROR
     );
@@ -458,7 +502,7 @@ export function deleteBranch(
 ): DeleteBranchResult {
   const nonInteractive = opts.nonInteractive ?? true;
   if (ctx.config.protectedBranches.includes(target)) {
-    throw new GytError(`"${target}" es una rama protegida y no se puede borrar.`, EXIT_ERROR, 'PROTECTED_BRANCH');
+    throw new ReposError(`"${target}" es una rama protegida y no se puede borrar.`, EXIT_ERROR, 'PROTECTED_BRANCH');
   }
 
   const hasLocal = git(repoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${target}`]).ok;
@@ -474,7 +518,7 @@ export function deleteBranch(
   }
 
   if (!hasLocal && !inRemote && !hasRemoteRef) {
-    throw new GytError(`La rama "${target}" no existe en local ni en origin.`, EXIT_ERROR, 'BRANCH_NOT_FOUND');
+    throw new ReposError(`La rama "${target}" no existe en local ni en origin.`, EXIT_ERROR, 'BRANCH_NOT_FOUND');
   }
 
   const current = gitOut(repoDir, ['branch', '--show-current']);
@@ -482,7 +526,7 @@ export function deleteBranch(
   if (current === target) {
     const fb = findFallbackBranch(ctx, repoDir, target);
     if (!fb) {
-      throw new GytError(
+      throw new ReposError(
         `Estas en "${target}" y no hay una rama base disponible (${BASE_BRANCHES.join(', ')}) a la cual cambiar.`,
         EXIT_ERROR
       );
@@ -491,7 +535,7 @@ export function deleteBranch(
       nonInteractive,
     });
     if (!ck.ok) {
-      throw new GytError(`No se pudo cambiar a "${fb.name}": ${(ck.stderr || ck.stdout).trim()}`, EXIT_ERROR);
+      throw new ReposError(`No se pudo cambiar a "${fb.name}": ${(ck.stderr || ck.stdout).trim()}`, EXIT_ERROR);
     }
     switchedTo = fb.name;
   }
@@ -499,13 +543,13 @@ export function deleteBranch(
   if (hasLocal) {
     const r = git(repoDir, ['branch', '-D', target], { nonInteractive });
     if (!r.ok) {
-      throw new GytError(`No se pudo borrar la rama local "${target}": ${(r.stderr || r.stdout).trim()}`, EXIT_ERROR);
+      throw new ReposError(`No se pudo borrar la rama local "${target}": ${(r.stderr || r.stdout).trim()}`, EXIT_ERROR);
     }
   }
   if (inRemote) {
     const r = git(repoDir, ['push', 'origin', '--delete', target], { nonInteractive });
     if (!r.ok) {
-      throw new GytError(`No se pudo borrar "${target}" en origin: ${(r.stderr || r.stdout).trim()}`, EXIT_ERROR);
+      throw new ReposError(`No se pudo borrar "${target}" en origin: ${(r.stderr || r.stdout).trim()}`, EXIT_ERROR);
     }
   } else if (hasRemoteRef) {
     git(repoDir, ['branch', '-dr', `origin/${target}`]);
@@ -542,10 +586,10 @@ export function pullBranch(
   const nonInteractive = opts.nonInteractive ?? true;
   const branch = gitOut(repoDir, ['branch', '--show-current']);
   if (!branch) {
-    throw new GytError('El HEAD esta desacoplado (detached). Cambia a una rama antes de usar pull.', EXIT_ERROR);
+    throw new ReposError('El HEAD esta desacoplado (detached). Cambia a una rama antes de usar pull.', EXIT_ERROR);
   }
   if (!git(repoDir, ['remote', 'get-url', 'origin']).ok) {
-    throw new GytError('Este repo no tiene remoto "origin".', EXIT_ERROR, 'NO_ORIGIN');
+    throw new ReposError('Este repo no tiene remoto "origin".', EXIT_ERROR, 'NO_ORIGIN');
   }
 
   const hasUpstream = git(repoDir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).ok;
@@ -556,7 +600,7 @@ export function pullBranch(
   });
   if (!res.ok) {
     const unmerged = getUnmergedFiles(repoDir);
-    throw new GytError(
+    throw new ReposError(
       `No se pudieron traer los cambios remotos de "${branch}".${res.stderr ? `\n${res.stderr.trim()}` : ''}`,
       unmerged.length > 0 ? EXIT_CONFLICT : EXIT_ERROR,
       unmerged.length > 0 ? 'PULL_CONFLICT' : 'PULL_FAILED'
@@ -567,13 +611,18 @@ export function pullBranch(
   if (!opts.noInstall) {
     const inst = runAutoRepoInstall(repoDir, { nonInteractive, quiet: opts.quiet });
     if (inst.ran && !inst.ok) {
-      throw new GytError(
+      throw new ReposError(
         `Fallo la instalacion automatica "${inst.manager?.label}" (codigo ${inst.status}).`,
         EXIT_ERROR,
         'AUTO_REPO_INSTALL_FAILED'
       );
     }
-    if (inst.ran && inst.manager) installedManager = inst.manager.label;
+    if (inst.ran && inst.manager) {
+      installedManager = inst.manager.label;
+      recordNxRootInstalled(repoDir, inst.manager.key);
+    } else {
+      triggerNxAutoInstall(repoDir);
+    }
   }
 
   const hooksRun: string[] = [];
@@ -588,29 +637,29 @@ export function pullBranch(
   return { branch, pulled: true, installedManager, hooksRun };
 }
 
-// ---------- focus & unfocus & versioned .gyt.json pins ----------
+// ---------- focus & unfocus & versioned .repos.json pins ----------
 export function normalizeSubfolder(repoDir: string, raw: string): string {
   const repoName = path.basename(repoDir);
   const clean = normalizeRelPath(raw);
   if (!clean || clean === '.') {
-    throw new GytError('Especifica una subcarpeta del repo (o usa "gyt unfocus" / "--clear").', EXIT_USAGE);
+    throw new ReposError('Especifica una subcarpeta del repo (o usa "repos unfocus" / "--clear").', EXIT_USAGE);
   }
   const parts = clean.split('/');
   if (parts.some((p) => !p || p === '.' || p === '..') || /^([a-zA-Z]:)?\//.test(clean)) {
-    throw new GytError(`Ruta invalida: "${raw}". La carpeta debe estar dentro de ${repoName}.`, EXIT_USAGE);
+    throw new ReposError(`Ruta invalida: "${raw}". La carpeta debe estar dentro de ${repoName}.`, EXIT_USAGE);
   }
-  if (parts[0] === '.git') throw new GytError('No se puede enfocar la carpeta .git.', EXIT_USAGE);
+  if (parts[0] === '.git') throw new ReposError('No se puede enfocar la carpeta .git.', EXIT_USAGE);
 
   const full = path.join(repoDir, clean);
   let stat: fs.Stats;
   try {
     stat = fs.statSync(full);
   } catch {
-    throw new GytError(`No existe la carpeta "${clean}" en ${repoName}.`, EXIT_ERROR, 'FOLDER_NOT_FOUND');
+    throw new ReposError(`No existe la carpeta "${clean}" en ${repoName}.`, EXIT_ERROR, 'FOLDER_NOT_FOUND');
   }
-  if (!stat.isDirectory()) throw new GytError(`"${clean}" no es una carpeta.`, EXIT_USAGE);
+  if (!stat.isDirectory()) throw new ReposError(`"${clean}" no es una carpeta.`, EXIT_USAGE);
   if (fs.existsSync(path.join(full, '.git'))) {
-    throw new GytError(`"${clean}" es otro repositorio git, no una subcarpeta de ${repoName}.`, EXIT_USAGE);
+    throw new ReposError(`"${clean}" es otro repositorio git, no una subcarpeta de ${repoName}.`, EXIT_USAGE);
   }
   return clean;
 }
@@ -654,8 +703,38 @@ export function listChildDirectories(repoDir: string, relDir = ''): DirectoryEnt
 }
 
 export function getFocusForBranch(ctx: WorkspaceContext, repoName: string, branch: string): string | null {
+  return focusSubfolderFor(ctx, repoName, branch, loadState(ctx));
+}
+
+export function findOutOfFocusFiles(
+  ctx: WorkspaceContext,
+  repoName: string,
+  branch: string,
+  changes: FileChange[]
+): { focus: string | null; outside: FileChange[] } {
+  const focus = getFocusForBranch(ctx, repoName, branch);
+  if (!focus) return { focus: null, outside: [] };
+  const normFocus = normalizeRelPath(focus).replace(/\/+$/, '');
+  const outside = changes.filter((c) => {
+    const nf = normalizeRelPath(c.file);
+    return nf !== normFocus && !nf.startsWith(`${normFocus}/`);
+  });
+  return { focus: normFocus, outside };
+}
+
+export function getFocusDetailsForBranch(
+  ctx: WorkspaceContext,
+  repoDir: string,
+  repoName: string,
+  branch: string
+): { local: string | null; defaultFocus: string | null; effective: string | null; overriddenOff: boolean } {
   const state = loadState(ctx);
-  return state?.focus?.[repoName]?.[branch] || null;
+  const rawLocal = state?.focus?.[repoName]?.[branch];
+  const overriddenOff = rawLocal === UNFOCUS_OVERRIDE;
+  const local = rawLocal && rawLocal !== UNFOCUS_OVERRIDE ? rawLocal : null;
+  const defaultFocus = loadBranchDefaultFocus(repoDir, branch);
+  const effective = focusSubfolderFor(ctx, repoName, branch, state);
+  return { local, defaultFocus, effective, overriddenOff };
 }
 
 export function setFocusForBranch(
@@ -663,7 +742,7 @@ export function setFocusForBranch(
   repoDir: string,
   branch: string,
   subfolder: string | null
-): { branch: string; repoName: string; focus: string | null } {
+): { branch: string; repoName: string; focus: string | null; targetDir: string } {
   const repoName = path.basename(repoDir);
   const clean = subfolder ? normalizeSubfolder(repoDir, subfolder) : null;
   const state = loadState(ctx) || { work: [], known: [], focus: {} };
@@ -671,9 +750,15 @@ export function setFocusForBranch(
   if (clean) {
     if (!state.focus[repoName]) state.focus[repoName] = {};
     state.focus[repoName][branch] = clean;
-  } else if (state.focus[repoName]) {
-    delete state.focus[repoName][branch];
-    if (!Object.keys(state.focus[repoName]).length) delete state.focus[repoName];
+  } else {
+    const hasBranchDefault = Boolean(loadBranchDefaultFocus(repoDir, branch));
+    if (hasBranchDefault) {
+      if (!state.focus[repoName]) state.focus[repoName] = {};
+      state.focus[repoName][branch] = UNFOCUS_OVERRIDE;
+    } else if (state.focus[repoName]) {
+      delete state.focus[repoName][branch];
+      if (!Object.keys(state.focus[repoName]).length) delete state.focus[repoName];
+    }
   }
   saveState(ctx, state);
   try {
@@ -681,11 +766,113 @@ export function setFocusForBranch(
   } catch {
     /* ignore */
   }
-  return { branch, repoName, focus: clean };
+  triggerNxAutoInstall(repoDir);
+  const targetDir = clean ? path.join(repoDir, clean) : repoDir;
+  return { branch, repoName, focus: clean, targetDir };
+}
+
+export interface SetBranchDefaultFocusResult {
+  branch: string;
+  repoName: string;
+  focus: string;
+  file: string;
+  relFile: string;
+  committed: boolean;
+  pushed: boolean;
+  pushWarning?: string;
+  targetDir: string;
+}
+
+export function setBranchDefaultFocus(
+  ctx: WorkspaceContext,
+  repoDir: string,
+  branch: string,
+  subfolder: string,
+  opts: { nonInteractive?: boolean } = {}
+): SetBranchDefaultFocusResult {
+  const nonInteractive = opts.nonInteractive ?? true;
+  const repoName = path.basename(repoDir);
+  const clean = normalizeSubfolder(repoDir, subfolder);
+  const file = saveBranchDefaultFocus(repoDir, branch, clean);
+  const relFile = normalizeRelPath(path.relative(repoDir, file));
+
+  // Stage and commit ONLY the branch focus file without touching any other developer changes
+  const addRes = git(repoDir, ['add', '--', relFile], { nonInteractive });
+  if (!addRes.ok) {
+    throw new ReposError(`No se pudo agregar ${relFile} al indice: ${(addRes.stderr || addRes.stdout).trim()}`, EXIT_ERROR);
+  }
+
+  const diffRes = git(repoDir, ['diff', '--cached', '--quiet', '--', relFile]);
+  let committed = false;
+  if (!diffRes.ok) {
+    const msg = `chore${ctx.config.commit.separator}focus: init ${clean} (${branch})`;
+    const cmRes = git(repoDir, ['commit', '--only', '-m', msg, '--', relFile], { nonInteractive });
+    if (!cmRes.ok) {
+      throw new ReposError(
+        `No se pudo commitear el foco inicial (${relFile}): ${(cmRes.stderr || cmRes.stdout).trim()}`,
+        EXIT_ERROR,
+        'DEFAULT_FOCUS_COMMIT_FAILED'
+      );
+    }
+    committed = true;
+  }
+
+  let pushed = false;
+  let pushWarning: string | undefined;
+  if (git(repoDir, ['remote', 'get-url', 'origin']).ok) {
+    const hasUpstream = git(repoDir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).ok;
+    const pushArgs = hasUpstream ? ['push'] : ['push', '-u', 'origin', branch];
+    const psRes = git(repoDir, pushArgs, { nonInteractive });
+    if (psRes.ok) pushed = true;
+    else pushWarning = (psRes.stderr || psRes.stdout || 'Fallo el push al remoto').trim();
+  }
+
+  // If user had no local focus set yet, ensure workspace reflects the new default immediately
+  try {
+    updateWorkspace(ctx);
+  } catch {
+    /* ignore */
+  }
+
+  return {
+    branch,
+    repoName,
+    focus: clean,
+    file,
+    relFile,
+    committed,
+    pushed,
+    pushWarning,
+    targetDir: path.join(repoDir, clean),
+  };
+}
+
+export function syncLocalFocusIntoDefault(
+  ctx: WorkspaceContext,
+  repoDir: string,
+  branch: string
+): { branch: string; repoName: string; focus: string; file: string; targetDir: string } {
+  const repoName = path.basename(repoDir);
+  const defaultFocus = loadBranchDefaultFocus(repoDir, branch);
+  if (!defaultFocus) {
+    throw new ReposError(
+      `La rama "${branch}" no tiene foco inicial definido en ${normalizeRelPath(path.relative(repoDir, branchFocusFilePath(repoDir, branch)))}. Establecelo con "-" en "repos focus" o "repos focus <carpeta> --default".`,
+      EXIT_ERROR,
+      'NO_DEFAULT_FOCUS'
+    );
+  }
+  const res = setFocusForBranch(ctx, repoDir, branch, defaultFocus);
+  return {
+    branch,
+    repoName,
+    focus: defaultFocus,
+    file: branchFocusFilePath(repoDir, branch),
+    targetDir: res.targetDir,
+  };
 }
 
 export function getFocusPins(repoDir: string): string[] {
-  const { focusPins } = loadRepoGytConfig(repoDir);
+  const { focusPins } = loadRepoPinsConfig(repoDir);
   return focusPins.filter((rel) => {
     const full = path.join(repoDir, rel);
     try {
@@ -698,7 +885,7 @@ export function getFocusPins(repoDir: string): string[] {
 
 export function toggleFocusPin(repoDir: string, relPath: string): { pinned: boolean; pins: string[] } {
   const clean = normalizeSubfolder(repoDir, relPath);
-  const cfg = loadRepoGytConfig(repoDir);
+  const cfg = loadRepoPinsConfig(repoDir);
   const idx = cfg.focusPins.indexOf(clean);
   let pinned: boolean;
   if (idx >= 0) {
@@ -708,17 +895,17 @@ export function toggleFocusPin(repoDir: string, relPath: string): { pinned: bool
     cfg.focusPins.push(clean);
     pinned = true;
   }
-  saveRepoGytConfig(repoDir, cfg);
+  saveRepoPinsConfig(repoDir, cfg);
   return { pinned, pins: cfg.focusPins };
 }
 
 export function setFocusPin(repoDir: string, relPath: string, on: boolean): string[] {
   const clean = normalizeSubfolder(repoDir, relPath);
-  const cfg = loadRepoGytConfig(repoDir);
+  const cfg = loadRepoPinsConfig(repoDir);
   const exists = cfg.focusPins.includes(clean);
   if (on && !exists) cfg.focusPins.push(clean);
   if (!on && exists) cfg.focusPins = cfg.focusPins.filter((p) => p !== clean);
-  saveRepoGytConfig(repoDir, cfg);
+  saveRepoPinsConfig(repoDir, cfg);
   return cfg.focusPins;
 }
 
@@ -883,11 +1070,11 @@ function pullSingleTargetForCommit(
 
   if (dirtyBlocked) {
     const beforeStash = gitOut(repoDir, ['rev-parse', '-q', '--verify', 'refs/stash']);
-    const stashPush = git(repoDir, ['stash', 'push', '-u', '-m', `gyt-commit-autostash-${targetBranch}`], {
+    const stashPush = git(repoDir, ['stash', 'push', '-u', '-m', `repos-commit-autostash-${targetBranch}`], {
       nonInteractive,
     });
     if (!stashPush.ok) {
-      throw new GytError(`No se pudieron traer los cambios de origin/${targetBranch}: ${combined}`, EXIT_ERROR);
+      throw new ReposError(`No se pudieron traer los cambios de origin/${targetBranch}: ${combined}`, EXIT_ERROR);
     }
     const afterStash = gitOut(repoDir, ['rev-parse', '-q', '--verify', 'refs/stash']);
     const stashRef = afterStash && afterStash !== beforeStash ? afterStash : null;
@@ -909,7 +1096,7 @@ function pullSingleTargetForCommit(
         };
       }
       if (stashRef) git(repoDir, ['stash', 'pop']);
-      throw new GytError(`No se pudieron traer los cambios de origin/${targetBranch}: ${retry.stderr}`, EXIT_ERROR);
+      throw new ReposError(`No se pudieron traer los cambios de origin/${targetBranch}: ${retry.stderr}`, EXIT_ERROR);
     }
 
     if (stashRef) {
@@ -932,7 +1119,7 @@ function pullSingleTargetForCommit(
     return { ok: true };
   }
 
-  throw new GytError(`No se pudieron traer los cambios de origin/${targetBranch}:\n${combined}`, EXIT_ERROR);
+  throw new ReposError(`No se pudieron traer los cambios de origin/${targetBranch}:\n${combined}`, EXIT_ERROR);
 }
 
 export function pullOriginBeforeCommit(
@@ -991,6 +1178,7 @@ export function pullOriginBeforeCommit(
       hooksDownRun.push(...autoCfg.commandsDown);
     }
   }
+  triggerNxAutoInstall(repoDir);
   return { ok: true, baseBranch, hooksDownRun };
 }
 
@@ -1032,7 +1220,7 @@ export function executeCommitAndPush(
   );
 
   const addRes = git(repoDir, ['add', '-A'], { nonInteractive });
-  if (!addRes.ok) throw new GytError(`Fallo git add: ${(addRes.stderr || addRes.stdout).trim()}`, EXIT_ERROR);
+  if (!addRes.ok) throw new ReposError(`Fallo git add: ${(addRes.stderr || addRes.stdout).trim()}`, EXIT_ERROR);
 
   unstageIgnoredFiles(ctx, repoDir, repoName, branch);
 
@@ -1043,7 +1231,7 @@ export function executeCommitAndPush(
 
   const cmRes = git(repoDir, commitArgs, { nonInteractive });
   if (!cmRes.ok) {
-    throw new GytError(
+    throw new ReposError(
       `Fallo el commit: ${(cmRes.stderr || cmRes.stdout).trim()}`,
       EXIT_ERROR,
       'COMMIT_FAILED'
@@ -1054,7 +1242,7 @@ export function executeCommitAndPush(
   const pushArgs = hasUpstream ? ['push'] : ['push', '-u', 'origin', branch];
   const psRes = git(repoDir, pushArgs, { nonInteractive });
   if (!psRes.ok) {
-    throw new GytError(
+    throw new ReposError(
       `Fallo el push (el commit existe en local): ${(psRes.stderr || psRes.stdout).trim()}`,
       EXIT_ERROR,
       'PUSH_FAILED'
@@ -1080,7 +1268,7 @@ export function runAutoReviewCommitStep(
   opts: { nonInteractive?: boolean; quiet?: boolean } = {}
 ): { ran: boolean; committedCount: number } {
   if (ctx.config.protectedBranches.includes(branch)) {
-    throw new GytError(
+    throw new ReposError(
       `Seguridad: no se permite ejecutar el commit automatico de review sobre la rama protegida "${branch}".`,
       EXIT_ERROR
     );
@@ -1100,14 +1288,14 @@ export function runAutoReviewCommitStep(
   if (!changes.length) {
     if (git(repoDir, ['remote', 'get-url', 'origin']).ok) {
       const ps = git(repoDir, pushArgs, { nonInteractive });
-      if (!ps.ok) throw new GytError(`Fallo el push de "${branch}" a origin: ${ps.stderr}`, EXIT_ERROR);
+      if (!ps.ok) throw new ReposError(`Fallo el push de "${branch}" a origin: ${ps.stderr}`, EXIT_ERROR);
     }
     return { ran: true, committedCount: 0 };
   }
 
   const sensitive = changes.filter((f) => !f.deleted && isSensitiveFile(f.file));
   if (sensitive.length) {
-    throw new GytError(
+    throw new ReposError(
       `Commit automatico detenido: archivos sensibles detectados (${sensitive.map((s) => s.file).join(', ')}).`,
       EXIT_ERROR,
       'SENSITIVE_FILES'
@@ -1118,8 +1306,8 @@ export function runAutoReviewCommitStep(
   git(repoDir, ['add', '-A'], { nonInteractive });
   unstageIgnoredFiles(ctx, repoDir, repoName, branch);
   const cm = git(repoDir, ['commit', '-m', commitMsg], { nonInteractive });
-  if (!cm.ok) throw new GytError(`Fallo el commit automatico: ${(cm.stderr || cm.stdout).trim()}`, EXIT_ERROR);
+  if (!cm.ok) throw new ReposError(`Fallo el commit automatico: ${(cm.stderr || cm.stdout).trim()}`, EXIT_ERROR);
   const ps = git(repoDir, pushArgs, { nonInteractive });
-  if (!ps.ok) throw new GytError(`Fallo el push automatico a origin/${branch}: ${(ps.stderr || ps.stdout).trim()}`, EXIT_ERROR);
+  if (!ps.ok) throw new ReposError(`Fallo el push automatico a origin/${branch}: ${(ps.stderr || ps.stdout).trim()}`, EXIT_ERROR);
   return { ran: true, committedCount: changes.length };
 }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CONFIG_FILENAME, DEFAULT_COMMIT_TYPES, gitPathFor } from './config.ts';
 import { gh, git, IS_WIN, runCommand } from './exec.ts';
 import { writeExcludeBlock } from './state.ts';
-import { EXIT_ERROR, GytError } from './types.ts';
+import { EXIT_ERROR, ReposError } from './types.ts';
 
 export interface AutoConfig {
   commandsUp: string[];
@@ -41,7 +41,7 @@ export function loadAutoConfig(repoDir: string): AutoConfig | null {
   try {
     raw = JSON.parse(fs.readFileSync(autoFile, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown>;
   } catch (e) {
-    throw new GytError(
+    throw new ReposError(
       `El archivo auto.json en ${path.basename(repoDir)} no contiene JSON valido: ${(e as Error).message}`,
       EXIT_ERROR,
       'INVALID_AUTO_JSON'
@@ -75,7 +75,7 @@ export function runNpmScripts(
   const repoName = path.basename(repoDir);
   const pkgFile = path.join(repoDir, 'package.json');
   if (!fs.existsSync(pkgFile)) {
-    throw new GytError(
+    throw new ReposError(
       `Existe auto.json (${propName}) en ${repoName}, pero no se encontro package.json.`,
       EXIT_ERROR,
       'MISSING_PACKAGE_JSON'
@@ -86,7 +86,7 @@ export function runNpmScripts(
   try {
     pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8')) as Record<string, unknown>;
   } catch (e) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudo leer package.json en ${repoName}: ${(e as Error).message}`,
       EXIT_ERROR,
       'INVALID_PACKAGE_JSON'
@@ -100,7 +100,7 @@ export function runNpmScripts(
 
   for (const s of scripts) {
     if (!Object.prototype.hasOwnProperty.call(pkgScripts, s)) {
-      throw new GytError(
+      throw new ReposError(
         `El comando "${s}" definido en "${propName}" de auto.json no existe en "scripts" de package.json (${repoName}).`,
         EXIT_ERROR,
         'SCRIPT_NOT_FOUND'
@@ -117,7 +117,7 @@ export function runNpmScripts(
       nonInteractive: opts.nonInteractive,
     });
     if (!res.ok) {
-      throw new GytError(
+      throw new ReposError(
         `Fallo el comando automatico "npm run ${s}" (codigo ${res.status}).`,
         EXIT_ERROR,
         'AUTO_SCRIPT_FAILED',
@@ -141,7 +141,7 @@ export function loadAutoRepoManager(repoDir: string): AutoRepoManager | null {
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown>;
   } catch (e) {
-    throw new GytError(
+    throw new ReposError(
       `El archivo auto-repo.json en ${path.basename(repoDir)} no contiene JSON valido: ${(e as Error).message}`,
       EXIT_ERROR,
       'INVALID_AUTO_REPO_JSON'
@@ -241,7 +241,7 @@ export function initRootWorkspace(opts: InitRootOptions): InitRootResult {
   const dir = path.resolve(opts.targetDir);
   const org = opts.org.trim();
   if (!org) {
-    throw new GytError('Se requiere el nombre de la organizacion (--org <org>).', EXIT_ERROR, 'MISSING_ORG');
+    throw new ReposError('Se requiere el nombre de la organizacion (--org <org>).', EXIT_ERROR, 'MISSING_ORG');
   }
 
   fs.mkdirSync(dir, { recursive: true });
@@ -254,7 +254,7 @@ export function initRootWorkspace(opts: InitRootOptions): InitRootResult {
     if (!initRes.ok) {
       const fallback = git(dir, ['init'], { nonInteractive: opts.nonInteractive });
       if (!fallback.ok) {
-        throw new GytError(`No se pudo inicializar el repositorio git en ${dir}: ${fallback.stderr}`, EXIT_ERROR);
+        throw new ReposError(`No se pudo inicializar el repositorio git en ${dir}: ${fallback.stderr}`, EXIT_ERROR);
       }
     }
   }
@@ -295,7 +295,7 @@ export function initRootWorkspace(opts: InitRootOptions): InitRootResult {
   // Add safeguard to .gitignore so nested workspace file & temp artifacts don't accidentally pollute
   const gitignorePath = path.join(dir, '.gitignore');
   const existingIgnore = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
-  const marker = '# gyt-root-workspace';
+  const marker = '# repos-root-workspace';
   let gitignoreUpdated = false;
   if (!existingIgnore.includes(marker)) {
     const lines = [
@@ -332,12 +332,12 @@ export function initRootWorkspace(opts: InitRootOptions): InitRootResult {
     const hasCommits = git(dir, ['rev-parse', '--verify', 'HEAD']).ok;
     if (!hasCommits) {
       git(dir, ['add', CONFIG_FILENAME, '.gitignore'], { nonInteractive: opts.nonInteractive });
-      git(dir, ['commit', '-m', 'chore/init gyt root workspace'], { nonInteractive: opts.nonInteractive });
+      git(dir, ['commit', '-m', 'chore/init repos root workspace'], { nonInteractive: opts.nonInteractive });
     }
     const ghArgs = ['repo', 'create', `${org}/${folderName}`, visFlag, '--source=.', '--remote=origin', '--push'];
     const r = gh(dir, ghArgs, { nonInteractive: opts.nonInteractive });
     if (!r.ok) {
-      throw new GytError(
+      throw new ReposError(
         `Repo local creado en ${dir}, pero fallo "gh repo create ${org}/${folderName}": ${(r.stderr || r.stdout).trim()}`,
         EXIT_ERROR,
         'REMOTE_CREATE_FAILED'

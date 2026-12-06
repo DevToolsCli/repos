@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { runAutoRepoInstall } from './auto.ts';
+import { loadAutoRepoManager, runAutoRepoInstall } from './auto.ts';
 import { CONFIG_FILENAME, fetchRemoteReposConfig, isRepoAllowed, normalizeConfig, parseJsonc } from './config.ts';
-import { gh, gitAsync, IS_WIN, openInEditor, openInteractiveShell, runCommand } from './exec.ts';
+import { gh, gitAsync, IS_WIN, openInEditor, openInteractiveShell, runCommand, runCommandAsync } from './exec.ts';
+import { recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
 import {
   applyIgnore,
   ensureInitializedState,
@@ -16,15 +17,15 @@ import {
   setRepoVisible,
   updateWorkspace,
 } from './state.ts';
-import { EXIT_ERROR, GytError, LocalState, WorkspaceContext } from './types.ts';
+import { EXIT_ERROR, ReposError, LocalState, WorkspaceContext } from './types.ts';
 
 const cmp = (a: string, b: string) => a.localeCompare(b);
 const uniq = (a: string[]) => [...new Set(a)];
 
 export function listRemoteRepos(ctx: WorkspaceContext, nonInteractive = true): string[] {
   if (!ctx.config.org) {
-    throw new GytError(
-      'No se pudo determinar la organizacion de GitHub. Usa --org <org> o ejecuta "gyt init".',
+    throw new ReposError(
+      'No se pudo determinar la organizacion de GitHub. Usa --org <org> o ejecuta "repos init".',
       EXIT_ERROR,
       'MISSING_ORG'
     );
@@ -35,7 +36,7 @@ export function listRemoteRepos(ctx: WorkspaceContext, nonInteractive = true): s
     { nonInteractive }
   );
   if (!r.ok) {
-    throw new GytError(
+    throw new ReposError(
       `No se pudo consultar GitHub (¿gh instalado y autenticado?): ${(r.stderr || r.stdout).trim()}`,
       EXIT_ERROR,
       'GH_REPO_LIST_FAILED'
@@ -98,7 +99,7 @@ export function cloneRepo(
   opts: { nonInteractive?: boolean; quiet?: boolean } = {}
 ): boolean {
   if (!ctx.config.org) {
-    throw new GytError('Falta la organizacion de GitHub para clonar repositorios.', EXIT_ERROR, 'MISSING_ORG');
+    throw new ReposError('Falta la organizacion de GitHub para clonar repositorios.', EXIT_ERROR, 'MISSING_ORG');
   }
   const r = gh(ctx.rootDir, ['repo', 'clone', `${ctx.config.org}/${name}`], {
     stdio: opts.quiet ? 'pipe' : 'inherit',
@@ -145,13 +146,17 @@ export function applyRepoSelection(
       }
       cloned.push(n);
       try {
-        const inst = runAutoRepoInstall(path.join(ctx.rootDir, n), {
+        const repoPath = path.join(ctx.rootDir, n);
+        const inst = runAutoRepoInstall(repoPath, {
           nonInteractive: opts.nonInteractive,
           quiet: opts.quiet,
           onStart: (m) => opts.onProgress?.(`[${n}] Ejecutando ${m.label}...`),
         });
         if (inst.ran && inst.manager) {
           installLogs.push(inst.ok ? `${n}: ${inst.manager.label} ok` : `${n}: fallo ${inst.manager.label}`);
+          if (inst.ok) recordNxRootInstalled(repoPath, inst.manager.key);
+        } else {
+          triggerNxAutoInstall(repoPath);
         }
       } catch (e) {
         installLogs.push(`${n}: ${(e as Error).message}`);
@@ -169,6 +174,141 @@ export function applyRepoSelection(
     updateWorkspace(ctx);
   } catch {
     /* ignore workspace formatting errors */
+  }
+
+  const trackedSubrepos = applyIgnore(ctx, state);
+  return { work: newWork, cloned, failedClone, removed, installLogs, trackedSubrepos };
+}
+
+export async function updateCloudRegistryAsync(
+  ctx: WorkspaceContext
+): Promise<UpdateRegistryResult> {
+  const state = loadState(ctx) || { work: [], known: [], focus: {} };
+  const local = new Set(listLocalRepos(ctx));
+  if (!ctx.config.org) {
+    return {
+      ok: false,
+      state,
+      total: state.known.length,
+      added: [],
+      removed: [],
+      message: 'No hay organizacion configurada.',
+    };
+  }
+  const r = await runCommandAsync(
+    'gh',
+    ['repo', 'list', ctx.config.org, '--limit', '1000', '--no-archived', '--json', 'name'],
+    { cwd: ctx.rootDir, nonInteractive: true }
+  );
+  if (!r.ok) {
+    return {
+      ok: false,
+      state,
+      total: state.known.length,
+      added: [],
+      removed: [],
+      message: `No se pudo consultar GitHub: ${(r.stderr || r.stdout).trim()}`,
+    };
+  }
+  let remote: string[] = [];
+  try {
+    const parsed = JSON.parse(r.stdout || '[]') as Array<{ name: string }>;
+    remote = uniq(parsed.map((x) => x.name).filter((n) => isRepoAllowed(ctx, n))).sort(cmp);
+  } catch {
+    return {
+      ok: false,
+      state,
+      total: state.known.length,
+      added: [],
+      removed: [],
+      message: 'Respuesta invalida de gh repo list.',
+    };
+  }
+
+  const prevKnown = new Set(state.known);
+  const remoteSet = new Set(remote);
+  const added = remote.filter((n) => !prevKnown.has(n));
+  const removed = state.known.filter((n) => !remoteSet.has(n));
+
+  state.known = remote;
+  state.work = state.work.filter((n) => remoteSet.has(n) || local.has(n));
+  saveState(ctx, state);
+  applyIgnore(ctx, state);
+
+  const lines = [`Registro actualizado: ${remote.length} repo(s) activos en ${ctx.config.org}.`];
+  if (added.length) lines.push(`+ Nuevos: ${added.join(', ')}`);
+  if (removed.length) lines.push(`- Eliminados: ${removed.join(', ')}`);
+  if (!added.length && !removed.length) lines.push('Sin cambios respecto al registro anterior.');
+  return { ok: true, state, total: remote.length, added, removed, message: lines.join('\n') };
+}
+
+export async function applyRepoSelectionAsync(
+  ctx: WorkspaceContext,
+  chosenNames: string[],
+  onProgress?: (line: string) => void
+): Promise<SelectReposResult> {
+  const { state } = ensureInitializedState(ctx);
+  const local = new Set(listLocalRepos(ctx));
+  const prevWork = new Set(state.work);
+  const chosen = uniq(chosenNames.filter((n) => isRepoAllowed(ctx, n))).sort(cmp);
+  const removed = state.work.filter((n) => !chosen.includes(n));
+
+  const cloned: string[] = [];
+  const failedClone: string[] = [];
+  const installLogs: string[] = [];
+  const newWork: string[] = [];
+
+  for (const n of chosen) {
+    if (!local.has(n)) {
+      onProgress?.(`↓ Clonando ${ctx.config.org}/${n}...`);
+      const res = await runCommandAsync('gh', ['repo', 'clone', `${ctx.config.org}/${n}`], {
+        cwd: ctx.rootDir,
+        nonInteractive: true,
+      });
+      if (!res.ok || !fs.existsSync(path.join(ctx.rootDir, n, '.git'))) {
+        failedClone.push(n);
+        onProgress?.(`✖ Fallo el clonado de ${n}`);
+        continue;
+      }
+      cloned.push(n);
+      onProgress?.(`✓ Clonado ${n}`);
+      try {
+        const repoPath = path.join(ctx.rootDir, n);
+        const mgr = loadAutoRepoManager(repoPath);
+        if (mgr) {
+          onProgress?.(`⚙ [${n}] Ejecutando ${mgr.label}...`);
+          const inst = await runCommandAsync(mgr.cmd, mgr.args, {
+            cwd: repoPath,
+            shell: IS_WIN,
+            nonInteractive: true,
+          });
+          if (inst.ok) {
+            installLogs.push(`${n}: ${mgr.label} ok`);
+            onProgress?.(`✓ [${n}] ${mgr.label} completado`);
+            recordNxRootInstalled(repoPath, mgr.key);
+          } else {
+            installLogs.push(`${n}: fallo ${mgr.label}`);
+            onProgress?.(`✖ [${n}] fallo ${mgr.label}`);
+          }
+        } else {
+          triggerNxAutoInstall(repoPath);
+        }
+      } catch (e) {
+        installLogs.push(`${n}: ${(e as Error).message}`);
+      }
+    }
+    newWork.push(n);
+  }
+
+  state.work = newWork;
+  saveState(ctx, state);
+
+  try {
+    for (const n of removed) setRepoVisible(ctx, n, false);
+    for (const n of newWork.filter((x) => !prevWork.has(x))) setRepoVisible(ctx, n, true);
+    updateWorkspace(ctx);
+  } catch {
+    /* ignore */
   }
 
   const trackedSubrepos = applyIgnore(ctx, state);
@@ -273,6 +413,7 @@ async function syncOneRepo(ctx: WorkspaceContext, name: string, fetchOnly: boole
     return { name, kind: 'skip', message: `omitido: cambios locales (↓${behind})` };
   }
   const pull = await gitAsync(dir, ['pull', '--ff-only']);
+  if (pull.ok) triggerNxAutoInstall(dir);
   return pull.ok
     ? { name, kind: 'ok', message: `actualizado (+${behind})` }
     : { name, kind: 'skip', message: 'omitido: pull --ff-only fallo' };
@@ -375,6 +516,7 @@ async function syncAllBranchesForRepo(ctx: WorkspaceContext, name: string): Prom
         continue;
       }
       const pullRes = await gitAsync(dir, ['pull', '--ff-only']);
+      if (pullRes.ok) triggerNxAutoInstall(dir);
       branches.push(
         pullRes.ok
           ? { branch, kind: 'updated', message: `actualizada (+${behind})` }
@@ -424,9 +566,88 @@ export interface RepoDashboardRow {
   downloaded: boolean;
   visible: boolean;
   branch: string;
+  branchCount: number;
   focus: string | null;
   ahead: number;
+  unpushedCommits: number;
+  unpushedBranches: number;
+  pendingPull: number;
   dirty: number;
+  pendingPush: number;
+}
+
+function collectBranchStats(dir: string): {
+  branchCount: number;
+  unpushedCommits: number;
+  unpushedBranches: number;
+  pendingPull: number;
+} {
+  const localRefsRes = runCommand(
+    'git',
+    ['for-each-ref', '--format=%(refname:short)%09%(upstream:short)', 'refs/heads'],
+    { cwd: dir }
+  );
+  const localEntries = localRefsRes.ok
+    ? localRefsRes.stdout
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((line) => {
+          const [name, upstream = ''] = line.split('\t');
+          return { name: name.trim(), upstream: upstream.trim() };
+        })
+        .filter((e) => Boolean(e.name))
+    : [];
+
+  const remoteRefsRes = runCommand('git', ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin'], {
+    cwd: dir,
+  });
+  const originBranches = new Set(
+    remoteRefsRes.ok
+      ? remoteRefsRes.stdout
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter((s) => s.startsWith('origin/') && s !== 'origin/HEAD')
+          .map((s) => s.slice('origin/'.length))
+      : []
+  );
+
+  const uniqueNames = new Set<string>([...localEntries.map((e) => e.name), ...originBranches]);
+  const branchCount = uniqueNames.size;
+
+  const totalUnpushedRes = runCommand('git', ['rev-list', '--count', '--branches', '--not', '--remotes'], { cwd: dir });
+  const unpushedCommits = totalUnpushedRes.ok ? parseInt(totalUnpushedRes.stdout.trim(), 10) || 0 : 0;
+
+  let unpushedBranches = 0;
+  let pendingPull = 0;
+
+  for (const entry of localEntries) {
+    if (unpushedCommits > 0) {
+      const r = runCommand('git', ['rev-list', '--count', entry.name, '--not', '--remotes'], { cwd: dir });
+      if (r.ok && (parseInt(r.stdout.trim(), 10) || 0) > 0) unpushedBranches++;
+    }
+    const remoteRef = entry.upstream || (originBranches.has(entry.name) ? `origin/${entry.name}` : '');
+    if (remoteRef) {
+      const behindRes = runCommand('git', ['rev-list', '--count', `${entry.name}..${remoteRef}`], { cwd: dir });
+      if (behindRes.ok) pendingPull += parseInt(behindRes.stdout.trim(), 10) || 0;
+    }
+  }
+
+  return { branchCount, unpushedCommits, unpushedBranches, pendingPull };
+}
+
+export async function fetchWorkReposBackgroundAsync(ctx: WorkspaceContext): Promise<void> {
+  const { state } = ensureInitializedState(ctx);
+  const local = new Set(listLocalRepos(ctx));
+  const names = state.work.filter((n) => local.has(n));
+  if (!names.length) return;
+  let idx = 0;
+  const worker = async () => {
+    while (idx < names.length) {
+      const name = names[idx++];
+      await gitAsync(getRepoPath(ctx, name), ['fetch', '--prune']);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, names.length) }, worker));
 }
 
 export function getRepoDashboardRows(ctx: WorkspaceContext): RepoDashboardRow[] {
@@ -442,7 +663,20 @@ export function getRepoDashboardRows(ctx: WorkspaceContext): RepoDashboardRow[] 
   return work.map((name) => {
     const downloaded = local.has(name);
     if (!downloaded) {
-      return { name, downloaded: false, visible: false, branch: '', focus: null, ahead: 0, dirty: 0 };
+      return {
+        name,
+        downloaded: false,
+        visible: false,
+        branch: '',
+        branchCount: 0,
+        focus: null,
+        ahead: 0,
+        unpushedCommits: 0,
+        unpushedBranches: 0,
+        pendingPull: 0,
+        dirty: 0,
+        pendingPush: 0,
+      };
     }
     const dir = getRepoPath(ctx, name);
     const branch = getCurrentBranch(dir);
@@ -451,7 +685,23 @@ export function getRepoDashboardRows(ctx: WorkspaceContext): RepoDashboardRow[] 
     const dirty = statusRes.ok ? statusRes.stdout.split(/\r?\n/).filter(Boolean).length : 0;
     const cntRes = runCommand('git', ['rev-list', '--count', '@{u}..HEAD'], { cwd: dir });
     const ahead = cntRes.ok ? parseInt(cntRes.stdout.trim(), 10) || 0 : 0;
-    return { name, downloaded: true, visible: visible.has(name), branch, focus, ahead, dirty };
+    const stats = collectBranchStats(dir);
+    const unpushedCommits = Math.max(ahead, stats.unpushedCommits);
+    const unpushedBranches = stats.unpushedBranches || (unpushedCommits > 0 ? 1 : 0);
+    return {
+      name,
+      downloaded: true,
+      visible: visible.has(name),
+      branch,
+      branchCount: stats.branchCount,
+      focus,
+      ahead,
+      unpushedCommits,
+      unpushedBranches,
+      pendingPull: stats.pendingPull,
+      dirty,
+      pendingPush: unpushedCommits + dirty,
+    };
   });
 }
 
@@ -503,17 +753,41 @@ export function installRecommendedExtensions(ctx: WorkspaceContext): ExtensionsR
   };
 }
 
-export function openWorkspaceInEditor(ctx: WorkspaceContext): string {
+const VSCODE_LIKE_EDITORS = new Set([
+  'code',
+  'code-insiders',
+  'codium',
+  'cursor',
+  'windsurf',
+  'antigravity',
+  'agy',
+]);
+
+function isVsCodeLikeEditor(editorCmd: string): boolean {
+  const base = path.basename(editorCmd.trim()).toLowerCase().replace(/\.(exe|cmd|bat)$/i, '');
+  return VSCODE_LIKE_EDITORS.has(base);
+}
+
+export function openWorkspaceInEditor(ctx: WorkspaceContext, opts: { newWindow?: boolean } = {}): string {
   updateWorkspace(ctx);
-  openInEditor(ctx.config.editor, ctx.rootDir, [ctx.workspaceFile], true);
-  return `Abriendo ${ctx.config.workspaceFile} con "${ctx.config.editor}"...`;
+  for (const repo of getVisibleRepos(ctx)) {
+    triggerNxAutoInstall(getRepoPath(ctx, repo));
+  }
+  const args: string[] = [];
+  if (isVsCodeLikeEditor(ctx.config.editor)) {
+    args.push(opts.newWindow ? '-n' : '-r');
+  }
+  args.push(ctx.workspaceFile);
+  openInEditor(ctx.config.editor, ctx.rootDir, args, true);
+  return `Abriendo ${ctx.config.workspaceFile} en ${opts.newWindow ? 'nueva ventana' : 'la misma ventana'} con "${ctx.config.editor}"...`;
 }
 
 export function openRepoTerminal(ctx: WorkspaceContext, repo: string): { dir: string; label: string } {
   const baseDir = getRepoPath(ctx, repo);
   if (!fs.existsSync(baseDir)) {
-    throw new GytError(`No existe la carpeta del repositorio: ${baseDir}`, EXIT_ERROR, 'REPO_NOT_FOUND');
+    throw new ReposError(`No existe la carpeta del repositorio: ${baseDir}`, EXIT_ERROR, 'REPO_NOT_FOUND');
   }
+  triggerNxAutoInstall(baseDir);
   const state = loadState(ctx);
   const branch = getCurrentBranch(baseDir);
   const focus = branch ? focusSubfolderFor(ctx, repo, branch, state) : null;
@@ -560,11 +834,11 @@ export function linkUnificationRepo(
 ): LinkUnificationRepoResult {
   const org = ctx.config.org;
   if (!org) {
-    throw new GytError('Se requiere la organizacion (--org <org>) para enlazar el repo de unificacion.', EXIT_ERROR, 'MISSING_ORG');
+    throw new ReposError('Se requiere la organizacion (--org <org>) para enlazar el repo de unificacion.', EXIT_ERROR, 'MISSING_ORG');
   }
   const rootRepo = opts.rootRepo.trim();
   if (!rootRepo) {
-    throw new GytError('Debes indicar el nombre del repositorio de unificacion.', EXIT_ERROR, 'MISSING_ROOT_REPO');
+    throw new ReposError('Debes indicar el nombre del repositorio de unificacion.', EXIT_ERROR, 'MISSING_ROOT_REPO');
   }
 
   let rootRepoPath = opts.rootPath ? path.resolve(opts.rootPath) : undefined;
@@ -586,7 +860,7 @@ export function linkUnificationRepo(
     });
     const dest = path.join(targetParent, rootRepo);
     if (!cloneRes.ok || !fs.existsSync(path.join(dest, '.git'))) {
-      throw new GytError(
+      throw new ReposError(
         `No se pudo clonar "${org}/${rootRepo}": ${(cloneRes.stderr || cloneRes.stdout).trim()}`,
         EXIT_ERROR,
         'CLONE_ROOT_FAILED'
@@ -633,7 +907,7 @@ export function linkUnificationRepo(
 export function markOrgStandalone(ctx: WorkspaceContext): { org: string; rootRepo: null } {
   const org = ctx.config.org;
   if (!org) {
-    throw new GytError('Se requiere la organizacion (--org <org>).', EXIT_ERROR, 'MISSING_ORG');
+    throw new ReposError('Se requiere la organizacion (--org <org>).', EXIT_ERROR, 'MISSING_ORG');
   }
   const state = loadState(ctx) || { work: listLocalRepos(ctx), known: [], focus: {} };
   state.orgMeta = {

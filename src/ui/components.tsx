@@ -1,11 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Box, Text, useInput, useStdout } from 'ink';
 
-export function useViewport(reservedRows = 5): { cols: number; listRows: number } {
+export function useViewport(reservedRows = 5): { cols: number; rows: number; listRows: number } {
   const { stdout } = useStdout();
-  const cols = Math.max(40, (stdout?.columns || 80) - 2);
-  const rows = stdout?.rows || 18;
-  return { cols, listRows: Math.max(3, rows - reservedRows) };
+  const readSize = () => ({
+    cols: Math.max(24, (stdout?.columns || 80) - 4),
+    rows: stdout?.rows || 18,
+  });
+  const [size, setSize] = useState(readSize);
+
+  useEffect(() => {
+    if (!stdout) return;
+    const onResize = () => setSize(readSize());
+    stdout.on('resize', onResize);
+    return () => {
+      stdout.off('resize', onResize);
+    };
+  }, [stdout]);
+
+  return {
+    cols: size.cols,
+    rows: size.rows,
+    listRows: Math.max(3, size.rows - reservedRows),
+  };
 }
 
 export function trunc(s: string, max: number): string {
@@ -22,7 +39,7 @@ export const HeaderBar: React.FC<{ title: string; meta?: string; color?: string 
   const text = meta ? `${title} · ${meta}` : title;
   return (
     <Box>
-      <Text bold color={color}>
+      <Text bold color={color} wrap="truncate">
         {trunc(text, cols)}
       </Text>
     </Box>
@@ -31,7 +48,11 @@ export const HeaderBar: React.FC<{ title: string; meta?: string; color?: string 
 
 export const Divider: React.FC = () => {
   const { cols } = useViewport();
-  return <Text dimColor>{'─'.repeat(Math.min(cols, 76))}</Text>;
+  return (
+    <Text dimColor wrap="truncate">
+      {'─'.repeat(Math.min(cols, 76))}
+    </Text>
+  );
 };
 
 export const FooterBar: React.FC<{ hint: string; status?: string; statusColor?: string }> = ({
@@ -43,9 +64,13 @@ export const FooterBar: React.FC<{ hint: string; status?: string; statusColor?: 
   return (
     <Box flexDirection="column">
       {status ? (
-        <Text color={statusColor}>{trunc(status, cols)}</Text>
+        <Text color={statusColor} wrap="truncate">
+          {trunc(status, cols)}
+        </Text>
       ) : null}
-      <Text dimColor>{trunc(hint, cols)}</Text>
+      <Text dimColor wrap="truncate">
+        {trunc(hint, cols)}
+      </Text>
     </Box>
   );
 };
@@ -70,7 +95,7 @@ export const CompactConfirm: React.FC<CompactConfirmProps> = ({
   const [selected, setSelected] = useState<'confirm' | 'cancel'>('cancel');
 
   useInput((input, key) => {
-    if (key.escape || (key.ctrl && input === 'c')) {
+    if (key.escape || (key.ctrl && input === 'c') || input === 'q' || input === 'Q') {
       onResult(false);
       return;
     }
