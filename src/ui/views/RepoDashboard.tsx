@@ -556,6 +556,15 @@ export const RepoDashboard: React.FC<{
     { isActive: overlay === 'none' }
   );
 
+  const totalPendingPush = useMemo(
+    () => rows.reduce((acc, r) => acc + r.pendingPush, 0),
+    [rows]
+  );
+  const totalPendingPull = useMemo(
+    () => rows.reduce((acc, r) => acc + r.pendingPull, 0),
+    [rows]
+  );
+
   // ---------- OVERLAYS ----------
   if (overlay === 'busy') {
     const tail = logLines.slice(-Math.max(3, listRows));
@@ -636,15 +645,6 @@ export const RepoDashboard: React.FC<{
       />
     );
   }
-
-  const totalPendingPush = useMemo(
-    () => rows.reduce((acc, r) => acc + r.pendingPush, 0),
-    [rows]
-  );
-  const totalPendingPull = useMemo(
-    () => rows.reduce((acc, r) => acc + r.pendingPull, 0),
-    [rows]
-  );
 
   // ---------- TAB BAR HEADER (1 line) ----------
   const TabHeader = () => (

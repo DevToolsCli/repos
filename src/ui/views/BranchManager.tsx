@@ -168,6 +168,9 @@ export const BranchManager: React.FC<{
     { isActive: action === 'create' }
   );
 
+  const totalPush = useMemo(() => branches.reduce((acc, b) => acc + b.unpushed, 0), [branches]);
+  const totalPull = useMemo(() => branches.reduce((acc, b) => acc + b.behind, 0), [branches]);
+
   if (action === 'create') {
     const submitCreate = () => {
       const name = newName.trim();
@@ -248,8 +251,6 @@ export const BranchManager: React.FC<{
     );
   }
 
-  const totalPush = useMemo(() => branches.reduce((acc, b) => acc + b.unpushed, 0), [branches]);
-  const totalPull = useMemo(() => branches.reduce((acc, b) => acc + b.behind, 0), [branches]);
   const totalPrs = Object.keys(branchPrs).length;
 
   const win = sliceWindow(filtered, safeCursor, listRows);
