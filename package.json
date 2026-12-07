@@ -1,6 +1,6 @@
 {
   "name": "repos",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Multi-repo and branch/PR workflow CLI with compact Ink TUI and full non-TTY support",
   "type": "module",
   "bin": {

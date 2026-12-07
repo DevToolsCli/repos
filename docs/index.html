@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>repos — CLI multi-repositorio, ramas, PRs y focus</title>
+  <meta name="description" content="CLI autocontenida para flujos multi-repositorio, ramas, commits, Pull Requests y enfoque de carpetas. TUI compacta en Ink + soporte 100% sin TTY para Linux y Windows." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Minimalist Microsoft-style top navigation -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-group">
+        <a href="#top" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <circle cx="6.5" cy="5.5" r="2.3" stroke="currentColor" stroke-width="2" />
+              <circle cx="6.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" />
+              <circle cx="17.5" cy="10.5" r="2.3" stroke="#0067b8" stroke-width="2" />
+              <path d="M6.5 7.8V16.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path d="M6.5 14.5C6.5 11.7 9.6 10.5 15.2 10.5" stroke="#0067b8" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="brand-name">repos</span>
+        </a>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <nav class="nav-links" aria-label="Navegación principal">
+          <a href="#instalacion">Instalación</a>
+          <a href="#simulador">Simulador</a>
+          <a href="#descripcion">Descripción</a>
+        </nav>
+      </div>
+      <div class="topbar-actions">
+        <a class="nav-ext" href="https://github.com/DevToolsCli/repos/releases/latest" target="_blank" rel="noopener">
+          <span class="release-dot"></span>
+          <span id="latest-tag-badge">Última release</span>
+        </a>
+        <a class="btn btn-subtle btn-sm" href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener">
+          GitHub
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Minimalist Hero -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <p class="eyebrow">DevToolsCli · Binario único para Linux y Windows</p>
+          <h1>Gestiona múltiples repositorios, ramas y PRs desde una sola terminal.</h1>
+          <p class="hero-lead">
+            CLI autocontenida construida con TypeScript, Ink y Bun. Combina una TUI compacta diseñada para terminales integradas con automatización completa sin TTY (<code>--json</code>).
+          </p>
+          <div class="hero-cta">
+            <a href="#instalacion" class="btn btn-primary">Instalar ahora</a>
+            <a href="#simulador" class="btn btn-secondary">Probar simulador interactivo</a>
+          </div>
+        </div>
+        <div class="hero-meta">
+          <div class="meta-item">
+            <span class="meta-label">Plataformas</span>
+            <span class="meta-value">Linux / WSL · Windows x64</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Requisitos</span>
+            <span class="meta-value">git · GitHub CLI (gh)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Permisos</span>
+            <span class="meta-value">Nivel de usuario (sin admin)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Automatización</span>
+            <span class="meta-value">100% headless · --json</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: INSTALLATION -->
+    <section id="instalacion" class="section section-surface">
+      <div class="container">
+        <div class="section-head">
+          <h2>Instalación</h2>
+          <p>
+            Los scripts de instalación apuntan siempre a la <strong>última release</strong> publicada en GitHub, instalan a nivel de usuario sin permisos de administrador y <strong>actualizan automáticamente</strong> si <code>repos</code> ya estaba instalado.
+          </p>
+        </div>
+
+        <div class="install-card">
+          <div class="pivot-tabs" role="tablist" aria-label="Métodos de instalación">
+            <button class="pivot-tab active" role="tab" aria-selected="true" data-tab="linux">Linux / WSL</button>
+            <button class="pivot-tab" role="tab" aria-selected="false" data-tab="windows">Windows</button>
+            <button class="pivot-tab" role="tab" aria-selected="false" data-tab="manual">Descarga manual</button>
+            <button class="pivot-tab" role="tab" aria-selected="false" data-tab="source">Código fuente</button>
+          </div>
+
+          <!-- Tab: Linux / WSL -->
+          <div class="tab-panel active" id="panel-linux" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label">
+                <span>Instalar o actualizar con <code>curl</code></span>
+                <a class="script-link" href="./install.sh" target="_blank" rel="noopener">Ver install.sh ↗</a>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-linux-main">curl -fsSL https://devtoolscli.github.io/repos/install.sh | bash</code></pre>
+                <button class="copy-btn" data-copy="cmd-linux-main">Copiar</button>
+              </div>
+            </div>
+
+            <div class="install-step">
+              <div class="step-label">
+                <span>Opcional: activar integración de shell (para que <code>repos focus</code> / <code>into</code> / <code>unfocus</code> cambien de carpeta)</span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-linux-hook">curl -fsSL https://devtoolscli.github.io/repos/install.sh | bash -s -- --shell-hook</code></pre>
+                <button class="copy-btn" data-copy="cmd-linux-hook">Copiar</button>
+              </div>
+            </div>
+
+            <div class="info-bar">
+              <span class="info-icon" aria-hidden="true">i</span>
+              <div>
+                <strong>Instala y actualiza sin <code>sudo</code>:</strong> guarda el binario en <code>~/.local/bin/repos</code>, añade la ruta al <code>PATH</code> de tu perfil (<code>~/.bashrc</code> o <code>~/.zshrc</code>) y compara la versión actual contra la última release para actualizar solo cuando hay cambios (usa <code>--force</code> para reinstalar o <code>--uninstall</code> para quitarlo).
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab: Windows -->
+          <div class="tab-panel" id="panel-windows" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label">
+                <span>Instalar o actualizar vía <code>curl.exe</code> (CMD o PowerShell)</span>
+                <a class="script-link" href="./install.ps1" target="_blank" rel="noopener">Ver install.ps1 ↗</a>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-win-curl">curl.exe -fsSL https://devtoolscli.github.io/repos/install.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -</code></pre>
+                <button class="copy-btn" data-copy="cmd-win-curl">Copiar</button>
+              </div>
+            </div>
+
+            <div class="install-step">
+              <div class="step-label">
+                <span>Alternativa nativa en PowerShell (<code>irm | iex</code>)</span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-win-ps">irm https://devtoolscli.github.io/repos/install.ps1 | iex</code></pre>
+                <button class="copy-btn" data-copy="cmd-win-ps">Copiar</button>
+              </div>
+            </div>
+
+            <div class="install-step">
+              <div class="step-label">
+                <span>Opcional: integración de PowerShell (<code>$PROFILE</code>) para cambiar de carpeta en <code>focus</code></span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-win-hook">$env:REPOS_SHELL_HOOK="1"; irm https://devtoolscli.github.io/repos/install.ps1 | iex</code></pre>
+                <button class="copy-btn" data-copy="cmd-win-hook">Copiar</button>
+              </div>
+            </div>
+
+            <div class="info-bar">
+              <span class="info-icon" aria-hidden="true">i</span>
+              <div>
+                <strong>Sin permisos de administrador:</strong> copia <code>repos.exe</code> en <code>%LOCALAPPDATA%\repos\bin</code> y agrega la carpeta únicamente a la variable de entorno <code>PATH</code> del <strong>usuario actual</strong>. Al volver a ejecutar el comando, detecta la instalación existente y actualiza a la última release.
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab: Manual -->
+          <div class="tab-panel" id="panel-manual" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label">
+                <span>Descargar directamente los binarios desde GitHub Releases</span>
+              </div>
+              <div class="manual-links">
+                <a class="manual-card" href="https://github.com/DevToolsCli/repos/releases/latest/download/repos">
+                  <strong>Linux x64 (<code>repos</code>)</strong>
+                  <span>Última release · Binario ELF autocontenido</span>
+                </a>
+                <a class="manual-card" href="https://github.com/DevToolsCli/repos/releases/latest/download/repos.exe">
+                  <strong>Windows x64 (<code>repos.exe</code>)</strong>
+                  <span>Última release · Ejecutable PE autocontenido</span>
+                </a>
+              </div>
+            </div>
+
+            <div class="install-step">
+              <div class="step-label">
+                <span>Integración manual de shell (opcional)</span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-shell-manual"># Bash (~/.bashrc) / Zsh (~/.zshrc)
+eval "$(repos shell-init bash)"
+
+# PowerShell ($PROFILE)
+Invoke-Expression (repos shell-init powershell)</code></pre>
+                <button class="copy-btn" data-copy="cmd-shell-manual">Copiar</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab: Source -->
+          <div class="tab-panel" id="panel-source" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label">
+                <span>Compilar e instalar localmente con Bun</span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-source">git clone https://github.com/DevToolsCli/repos.git
+cd repos
+bun install
+bun run build
+bun run install:bin</code></pre>
+                <button class="copy-btn" data-copy="cmd-source">Copiar</button>
+              </div>
+            </div>
+            <div class="info-bar">
+              <span class="info-icon" aria-hidden="true">i</span>
+              <div>
+                Al ejecutar <code>repos</code> por primera vez, el asistente inicial verifica automáticamente <code>git</code>, <code>gh</code>, sesión activa en GitHub e identidad Git (<code>user.name</code> y <code>user.email</code>).
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: INTERACTIVE IDE + TERMINAL SIMULATOR -->
+    <section id="simulador" class="section">
+      <div class="container container-wide">
+        <div class="section-head">
+          <h2>Simulador interactivo</h2>
+          <p>
+            Explora cómo trabaja <code>repos</code> dentro de un editor junto a un tablero en vivo (<code>Backlog</code> → <code>To Do</code> → <code>In Process</code> → <code>Review</code> → <code>Done</code>). Crea una rama con el código de tarea (<code>DEV-104</code>), haz tu primer commit, pide review e integra o devuelve el PR para ver todo el ciclo en tiempo real.
+          </p>
+        </div>
+
+        <!-- Quick launch demo pills -->
+        <div class="demo-toolbar" aria-label="Comandos de demostración rápida">
+          <span class="demo-toolbar-label">Probar comando:</span>
+          <div class="demo-chips" id="demo-chips">
+            <button class="chip" data-run="repos">repos</button>
+            <button class="chip" data-run="repos branch">repos branch</button>
+            <button class="chip chip-accent" data-run="repos new branch feat/DEV-104">new branch DEV-104</button>
+            <button class="chip" data-run="repos delete branch">delete branch</button>
+            <button class="chip" data-run="repos commit">repos commit</button>
+            <button class="chip" data-run="repos review">repos review</button>
+            <button class="chip" data-run="repos inbox">repos inbox</button>
+            <button class="chip" data-run="repos returned">repos returned</button>
+            <button class="chip" data-run="repos focus">repos focus</button>
+            <button class="chip" data-run="repos to">repos to</button>
+            <button class="chip" data-run="repos doctor">repos doctor</button>
+            <button class="chip" data-run="repos config">repos config</button>
+            <button class="chip chip-muted" data-run="repos list --json">list --json</button>
+          </div>
+          <button class="btn btn-subtle btn-xs" id="sim-reset-btn" title="Restaurar estado inicial del simulador">Reiniciar</button>
+        </div>
+
+        <!-- Unified Dock: Simulated Editor + Live Task/PR Board right beside it -->
+        <div class="sim-dock">
+          <!-- Simulated Editor + Integrated Terminal -->
+          <div class="ide-frame" id="ide-frame">
+          <!-- Editor Titlebar -->
+          <div class="ide-titlebar">
+            <div class="ide-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="ide-title-text">
+              <span id="ide-workspace-name">acme-workspace.code-workspace</span>
+              <span class="ide-title-sep">—</span>
+              <span id="ide-active-file-title">SearchBar.tsx</span>
+            </div>
+            <div class="ide-title-right">
+              <span class="ide-badge" id="ide-mode-pill">Modo A · root</span>
+            </div>
+          </div>
+
+          <!-- IDE Main Area -->
+          <div class="ide-body">
+            <!-- Activity Bar -->
+            <div class="ide-activity" aria-hidden="true">
+              <div class="act-icon active" title="Explorador">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                </svg>
+              </div>
+              <div class="act-icon" title="Control de código fuente">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="12" r="2.5" />
+                  <path d="M6 8.5v7M6 15c0-2 3-3 9.5-3" />
+                </svg>
+                <span class="act-badge" id="act-changes-badge">2</span>
+              </div>
+              <div class="act-icon" title="Pull Requests">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="18" r="2.5" /><circle cx="6" cy="18" r="2.5" />
+                  <path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-2" />
+                </svg>
+                <span class="act-badge act-badge-amber" id="act-pr-badge">3</span>
+              </div>
+            </div>
+
+            <!-- Explorer Sidebar -->
+            <aside class="ide-sidebar" aria-label="Explorador del workspace simulado">
+              <div class="sidebar-header">
+                <span>EXPLORER</span>
+                <span class="sidebar-sub" id="sidebar-visible-count">4 visibles</span>
+              </div>
+              <div class="sidebar-tree" id="ide-explorer-tree"></div>
+            </aside>
+
+            <!-- Editor + Integrated Terminal split -->
+            <div class="ide-workspace-col">
+              <!-- Code Editor Pane -->
+              <div class="ide-editor">
+                <div class="editor-tabs" id="ide-editor-tabs"></div>
+                <div class="editor-breadcrumb" id="ide-breadcrumb"></div>
+                <div class="editor-code" id="ide-code-view"></div>
+              </div>
+
+              <!-- Integrated Terminal Pane -->
+              <div class="ide-terminal-wrap" id="ide-terminal-wrap">
+                <div class="term-header">
+                  <div class="term-tabs">
+                    <span class="term-tab active">TERMINAL</span>
+                    <span class="term-cwd" id="term-cwd-label">~/acme-workspace/frontend-web/packages/catalog</span>
+                  </div>
+                  <div class="term-controls">
+                    <span class="term-focus-hint" id="term-focus-hint">Haz clic aquí y usa el teclado</span>
+                  </div>
+                </div>
+
+                <!-- Interactive Terminal Viewport -->
+                <div class="term-screen" id="term-screen" tabindex="0" role="application" aria-label="Terminal interactiva simulada de repos"></div>
+
+                <!-- On-screen key helper (for mouse/touch exploration) -->
+                <div class="term-keypad" id="term-keypad" aria-label="Controles de teclado táctiles">
+                  <span class="keypad-label">Teclas rápidas:</span>
+                  <button class="keycap" data-key="ArrowUp">↑</button>
+                  <button class="keycap" data-key="ArrowDown">↓</button>
+                  <button class="keycap" data-key="ArrowLeft">←</button>
+                  <button class="keycap" data-key="ArrowRight">→</button>
+                  <button class="keycap" data-key=" ">Espacio</button>
+                  <button class="keycap" data-key="t" title="Ir a la carpeta del repo seleccionado">t Term</button>
+                  <button class="keycap" data-key="Ctrl+N" title="Crear rama nueva dentro de repos branch">Ctrl+N</button>
+                  <button class="keycap" data-key="Tab">Tab</button>
+                  <button class="keycap" data-key="+">+ Anclar</button>
+                  <button class="keycap" data-key="-">- Inicial</button>
+                  <button class="keycap keycap-primary" data-key="Enter">Enter</button>
+                  <button class="keycap" data-key="Escape">Esc</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- IDE Status Bar -->
+          <div class="ide-statusbar">
+            <div class="sb-left">
+              <span class="sb-item sb-branch" id="sb-branch">⎇ feat/search-filter</span>
+              <span class="sb-item" id="sb-sync">↑5 ↓1</span>
+              <span class="sb-item" id="sb-focus">◎ packages/catalog</span>
+              <span class="sb-item sb-pr" id="sb-prs">PR:3</span>
+            </div>
+            <div class="sb-right">
+              <span class="sb-item" id="sb-guard">focusGuard: warn</span>
+              <span class="sb-item">acme-dev</span>
+              <span class="sb-item">repos v2.1.0</span>
+            </div>
+          </div>
+        </div>
+
+          <!-- Docked Live Task / PR Board Panel -->
+          <aside class="board-panel" id="board-panel" aria-label="Tablero en vivo del ciclo de ramas y Pull Requests">
+            <div class="board-header">
+              <span class="board-title">TABLERO · CICLO PR</span>
+              <span class="board-live-pill">En vivo</span>
+            </div>
+            <div class="board-lanes" id="board-lanes"></div>
+            <div class="board-guide" id="board-guide"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: TOOL DESCRIPTION -->
+    <section id="descripcion" class="section section-surface">
+      <div class="container">
+        <div class="section-head">
+          <h2>Descripción de la herramienta</h2>
+          <p>
+            <code>repos</code> unifica el trabajo diario sobre organizaciones multi-repositorio en un solo ejecutable rápido, sin dependencias de Node en runtime y con el mismo rigor tanto en sesiones interactivas como en scripts, CI o agentes sin TTY.
+          </p>
+        </div>
+
+        <!-- Operation Modes -->
+        <div class="modes-grid">
+          <article class="mode-card">
+            <span class="mode-tag">Modo A</span>
+            <h3>Workspace con repositorio unificado</h3>
+            <p>
+              Al detectar <code>repos.config.json</code> en la carpeta actual o padres, administra el archivo <code>.code-workspace</code>, aplica enfoque por rama y mantiene los sub-repositorios excluidos automáticamente en <code>.git/info/exclude</code> para que nunca se suban al padre por error.
+            </p>
+          </article>
+          <article class="mode-card">
+            <span class="mode-tag mode-tag-alt">Modo B</span>
+            <h3>Repositorios independientes (Standalone)</h3>
+            <p>
+              Si entras en un repositorio suelto sin un padre configurado, detecta la organización desde <code>origin</code> o <code>gh</code> y te permite enlazar el <code>repos.config.json</code> del repo de unificación (local o vía GitHub API), trabajar en modo standalone o crear un workspace padre con <code>repos init root</code>.
+            </p>
+          </article>
+        </div>
+
+        <!-- Collapsible Documented Features (Target Cards) -->
+        <div class="subsection-bar">
+          <h3 class="subsection-title">Funcionalidades documentadas</h3>
+          <button class="btn btn-subtle btn-xs" id="toggle-all-docs" type="button">Expandir todo</button>
+        </div>
+        <div class="doc-accordion" id="doc-accordion">
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos · list · select · show · hide</span>
+                <h4>Panel multi-repositorio y workspace</h4>
+                <p>Controla visibilidad en <code>.code-workspace</code>, clona repos de la organización y monitorea ramas, <code>↑</code>, <code>↓</code> y PRs en vivo.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Abre un panel TUI compacto con 3 pestañas navegables con <code>←</code>/<code>→</code>: <strong>[Vista]</strong> (visibilidad con <code>Espacio</code>, abrir workspace con <code>o</code>, situar terminal en el repo/focus con <code>t</code>, bandeja de PRs con <code>p</code> y filtro con <code>/</code>), <strong>[Descargar]</strong> (selección y clonado ejecutando <code>auto-repo.json</code>) y <strong>[Acciones]</strong>.</p>
+              <pre class="doc-code"><code>repos                          # Panel interactivo principal
+repos list --json              # Listado estructurado con Nr, ↑, ↓ y focus
+repos select --add api-gateway # Clonar y agregar repo de trabajo sin TTY
+repos show api-gateway         # Mostrar en .code-workspace
+repos hide shared-ui           # Ocultar de .code-workspace
+repos open [repo]              # Abrir workspace en la misma ventana o terminal en repo
+repos clean -y                 # Limpiar carpetas de repos eliminados o quitados
+repos ext · repos refresh      # Instalar extensiones .vscode y reaplicar focus</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos sync [--all]</span>
+                <h4>Sincronización paralela y actualización masiva</h4>
+                <p>Actualiza repos de trabajo con fast-forward seguro y opcionalmente todas las ramas locales con remoto.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p><code>repos sync</code> ejecuta <code>fetch --prune</code> y <code>pull --ff-only</code> en paralelo sobre los repos activos. Con <code>--all</code> realiza <code>fetch --all --prune</code> y actualiza por fast-forward todas las ramas locales con remoto (incluso las que no están en checkout), omitiendo automáticamente ramas divergidas o con cambios locales. En TUI muestra advertencia previa; sin TTY exige <code>--accept</code>.</p>
+              <pre class="doc-code"><code>repos sync                     # Fetch + pull --ff-only paralelo
+repos sync --fetch-only        # Solo actualizar referencias remotas
+repos sync --all               # TUI: advertencia + actualización de todas las ramas
+repos sync --all --accept --json # Modo sin TTY (confirmación explícita)</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos branch · new branch · delete branch</span>
+                <h4>Gestión de ramas con PR en borrador</h4>
+                <p>Cambia, crea, filtra y elimina ramas locales y remotas con atajos intuitivos y estado de Pull Requests en vivo.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>En TUI permite alternar entre cambiar y borrar ramas (<code>Tab</code>), crear una rama nueva (<code>Ctrl+N</code>), abrir <code>focus</code> (<code>Ctrl+F</code>) y hacer fetch (<code>Ctrl+R</code>). Usa los atajos <code>repos new branch</code> y <code>repos delete branch</code> (o sus equivalentes <code>repos branch new</code> / <code>delete</code>). Al crear una rama genera un commit inicial vacío, publica con <code>push -u</code> y abre un PR en borrador. Protege automáticamente las ramas en <code>protectedBranches</code>.</p>
+              <pre class="doc-code"><code>repos branch                                      # Selector interactivo
+repos new branch feat/DEV-104                     # Crea rama + PR borrador (o sin nombre abre TUI)
+repos delete branch feat/vieja -y                 # Borra rama en local y origin (o sin nombre abre TUI)
+repos branch switch feat/login --fetch            # Cambiar de rama actualizando origin
+repos branch list --json                          # Ramas locales y remotas con ↑ / ↓</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos commit · repos pull</span>
+                <h4>Commits protegidos, auto-pull y asistente de conflictos</h4>
+                <p>Trae cambios antes de commitear, protege <code>ignoreFiles</code> y secretos, valida <code>focusGuard</code> y pasa el PR a listo.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>En un solo flujo: <strong>1)</strong> ejecuta auto-pull de la rama origen (con auto-stash y asistente interactivo o <code>--on-conflict</code> si hay conflictos) más <code>commands_down</code>; <strong>2)</strong> des-stagea archivos de <code>ignoreFiles</code>, bloquea secretos (<code>.env</code>, <code>*.pem</code>, llaves SSH) y aplica <code>focusGuard</code> (<code>off</code>/<code>warn</code>/<code>block</code>); <strong>3)</strong> normaliza el mensaje según <code>commit.separator</code> y <code>commit.types</code>; <strong>4)</strong> corre <code>commands_commit</code>, hace commit/push y marca el PR como <em>ready</em>.</p>
+              <pre class="doc-code"><code>repos commit                                      # Asistente interactivo con preview
+repos commit -m "feat/agrega filtro"              # Directo (normaliza feat: → feat/)
+repos commit --type fix -m "corrige timeout" --on-conflict abort --json
+repos commit -m "chore/root" --allow-outside-focus
+repos pull [--no-install] [--no-hooks]            # Pull + auto-repo.json + commands_down</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos focus · into · unfocus · shell-init</span>
+                <h4>Enfoque de carpetas por rama y anclados compartidos</h4>
+                <p>Asocia una subcarpeta a cada rama en <code>.code-workspace</code>, guarda anclados en <code>.repos.json</code> y sitúa tu terminal allí.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Explorador TUI solo de directorios: navega con <code>→</code>/<code>←</code>, ancla/desancla carpetas compartidas con <code>+</code>/<code>*</code> en <code>.repos.json</code>, fija el <strong>foco inicial compartido de la rama</strong> con <code>-</code> (crea <code>.repos/focus/&lt;rama&gt;.json</code>, hace commit aislado y push), aplica foco local con <code>Enter</code> o vuelve a la raíz con <code>u</code>. Con <code>repos shell-init</code> tu misma terminal hace <code>cd</code> nativo sin abrir subshells.</p>
+              <pre class="doc-code"><code>repos focus                              # Explorador interactivo
+repos focus packages/catalog             # Enfoque local directo + cd
+repos focus packages/catalog --default   # Fija foco inicial versionado de la rama
+repos into                               # Sincroniza tu foco local con el foco inicial
+repos focus --pin packages/shared        # Anclar carpeta en .repos.json
+repos focus --status --json              # Ver foco local, inicial y anclados
+repos unfocus                            # Quitar foco local y volver a la raíz</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos to</span>
+                <h4>Envío a ramas de pruebas sin tocar tu rama actual</h4>
+                <p>Suma cambios sobre <code>origin/test</code> o <code>staging</code> mediante worktree temporal, o resetea/reemplaza la rama destino.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Bloquea ramas protegidas y advierte si tienes cambios sin commitear (ofreciendo ejecutar <code>repos commit</code> antes). El modo por defecto (<code>merge</code>) abre un worktree temporal sobre <code>origin/&lt;destino&gt;</code>, integra tu rama y hace push sin ensuciar ni cambiar tu carpeta actual. Permite anclar ramas frecuentes en <code>toPins</code> de <code>.repos.json</code> con <code>+</code>/<code>*</code>.</p>
+              <pre class="doc-code"><code>repos to                                 # Selector interactivo con anclados ★
+repos to test                            # Sumar rama actual sobre origin/test (merge)
+repos to test --on-conflict theirs       # Resolver conflictos priorizando tu rama
+repos to test --mode base                # Resetear origin/test limpio desde main
+repos to test --mode replace             # Reemplazar origin/test con tu rama actual
+repos to --pin staging                   # Anclar rama destino en .repos.json</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos pr · review · inbox · returned</span>
+                <h4>Ciclo completo de Pull Requests</h4>
+                <p>Crea, edita, solicita revisión, gestiona tu bandeja y retoma PRs devueltos con comandos directos de primer nivel.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Integra todo el flujo sobre GitHub CLI con atajos directos (<code>repos review</code>, <code>repos inbox</code>, <code>repos returned</code>, <code>repos new pr</code>) además del namespace completo <code>repos pr ...</code>: creación/edición con <code>--title</code>, <code>--body</code> o <code>--body-file</code>; solicitud de review ejecutando <code>commands_up</code> de <code>auto.json</code>; bandeja para abrir, integrar con squash (y borrar la rama), devolver con motivo o rechazar; y vista <code>returned</code> para leer el último comentario del revisor y retomar la rama.</p>
+              <pre class="doc-code"><code>repos pr                                                     # Menú interactivo de PRs
+repos new pr --title "OAuth" --body-file ./pr.md --draft     # Atajo de repos pr create
+repos pr edit --ready --body "Listo para revisión"
+repos review --reviewer @lider --body "Listo para QA"        # Atajo de repos pr review
+repos inbox --merge 42 --title "feat/login (#42)" --json     # Atajo de repos pr inbox
+repos inbox --return 42 --reason "Agregar test unitario"
+repos returned --resume 42 --comment "Tests agregados"       # Atajo de repos pr returned</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos doctor</span>
+                <h4>Diagnóstico y recuperación asistida</h4>
+                <p>Identifica bloqueos, conflictos, secretos, problemas de credenciales o rechazos de push y aplica soluciones al instante.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Inspecciona bloqueos <code>.git/*.lock</code>, identidad Git faltante, merges/rebases/cherry-picks en curso, <code>HEAD</code> desacoplado, secretos sin ignorar, sesión y permisos en GitHub, ramas divergidas y rechazos de push (<code>GH006</code> rama protegida, <code>GH013</code> secretos, <code>GH001</code> archivos &gt;100 MB), proponiendo acciones seguras en TUI o vía <code>--fix</code>.</p>
+              <pre class="doc-code"><code>repos doctor                     # Diagnóstico interactivo con menú de soluciones
+repos doctor --no-network        # Solo comprobaciones locales sin red
+repos doctor --fix all --json    # Aplicar todas las soluciones headless seguras</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos config</span>
+                <h4>Panel de configuración en 3 niveles por repo y rama</h4>
+                <p>Edita <code>[root]</code> y cada sub-repo por rama con cuadro informativo lateral, commit aislado y push automático.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Navega <strong>1) Repositorio</strong> (<code>[root]</code> primero y sub-repos abajo) → <strong>2) Rama</strong> → <strong>3) Parámetros</strong> con ayuda contextual al costado. Crea los archivos faltantes (<code>repos.config.json</code>, <code>auto-repo.json</code>, <code>auto.json</code>, <code>.repos.json</code>, <code>.repos/focus/&lt;rama&gt;.json</code>), hace un commit aislado únicamente de esos archivos y sube a <code>origin/&lt;rama&gt;</code> usando un worktree temporal si editas una rama distinta a la activa.</p>
+              <pre class="doc-code"><code>repos config                                                  # Panel TUI de 3 niveles
+repos config show --repo root --branch main --json            # Inspeccionar config root
+repos config set focusGuard block --repo root --branch main   # Bloquear commits fuera de focus
+repos config set stack nx --repo mi-monorepo --branch main    # Forzar stack (auto|nx|none)
+repos config set auto-repo pnpm --repo api --branch develop   # Editar otra rama vía worktree</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">Nx · auto-install</span>
+                <h4>Sincronización silenciosa de dependencias raíz en monorepos Nx</h4>
+                <p>Mantiene <code>node_modules</code> al día en segundo plano al cambiar de rama, enfocar o bajar cambios de otros módulos.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Detecta repositorios Nx automáticamente (<code>stack: "auto"</code> por <code>nx.json</code> / <code>package.json</code>) o por configuración explícita (<code>stack: "nx"</code>). Calcula una huella SHA-256 de la raíz y de todos los <code>package.json</code> internos (guardada en <code>.git/repos-nx-install.json</code> sin ensuciar <code>git status</code>). Solo si falta <code>node_modules</code> o cambiaron dependencias, lanza el gestor configurado (<code>pnpm</code>, <code>npm</code>, <code>yarn</code>, <code>bun</code>) en segundo plano. Puede desactivarse con <code>stack: "none"</code>.</p>
+              <pre class="doc-code"><code>repos config set stack nx --repo monorepo --branch main    # Activar explícitamente
+repos config set stack none --repo monorepo --branch main  # Desactivar en este repo</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos setup · init · docs</span>
+                <h4>Verificación inicial, inicialización y documentación</h4>
+                <p>Comprueba requisitos previos al arrancar, crea workspaces padre, enlaza organizaciones y genera la guía local.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>En la primera ejecución verifica <code>git</code>, <code>gh</code>, sesión activa en GitHub e identidad global (<code>user.name</code> y <code>user.email</code>). Permite crear un repo padre unificado con protección de sub-repos (<code>repos init root</code>), enlazar un repo de unificación desde un sub-repo suelto, generar plantillas <code>auto.json</code> / <code>auto-repo.json</code> y regenerar <code>CLI_CONFIG_GUIDE.md</code>.</p>
+              <pre class="doc-code"><code>repos setup [--check] [--from-gh] [--name "Nombre" --email "correo@org.com"]
+repos init root --org mi-org --name mi-workspace --remote
+repos init --org mi-org --root-repo mi-workspace --clone-root
+repos init --org mi-org --no-root-repo
+repos init auto · repos init auto-repo · repos docs</code></pre>
+            </div>
+          </details>
+        </div>
+
+        <!-- Config files & Exit codes -->
+        <div class="specs-grid">
+          <div class="spec-block">
+            <h3 class="subsection-title">Archivos de configuración</h3>
+            <div class="table-wrap">
+              <table class="fluent-table">
+                <thead>
+                  <tr>
+                    <th>Archivo</th>
+                    <th>Ubicación</th>
+                    <th>Propósito</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>repos.config.json</code></td>
+                    <td>Raíz del padre</td>
+                    <td>Org, workspace, editor, <code>focusGuard</code>, ramas protegidas, <code>ignoreFiles</code> y reglas de commit.</td>
+                  </tr>
+                  <tr>
+                    <td><code>.repos.json</code></td>
+                    <td>Raíz de cada repo</td>
+                    <td>Stack (<code>auto</code>/<code>nx</code>/<code>none</code>), carpetas ancladas (<code>focusPins</code>) y ramas destino (<code>toPins</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>.repos/focus/&lt;rama&gt;.json</code></td>
+                    <td>Raíz de cada repo</td>
+                    <td>Foco inicial compartido de una rama específica sin colisiones entre ramas.</td>
+                  </tr>
+                  <tr>
+                    <td><code>auto.json</code></td>
+                    <td>Raíz de cada repo</td>
+                    <td>Scripts <code>npm run</code> automáticos: <code>commands_down</code>, <code>commands_commit</code> y <code>commands_up</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><code>auto-repo.json</code></td>
+                    <td>Raíz de cada repo</td>
+                    <td>Instalador automático tras clonar y en <code>repos pull</code> (<code>npm</code>, <code>pnpm</code>, <code>yarn</code>, <code>bun</code>, <code>uv</code>, <code>go</code>, <code>cargo</code>, etc.).</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="spec-block">
+            <h3 class="subsection-title">Modo sin TTY y códigos de salida</h3>
+            <p class="spec-intro">
+              Sin terminal interactiva (o con <code>--non-interactive</code>), <code>repos</code> nunca monta la TUI, desactiva prompts interactivos de Git y devuelve JSON estructurado con <code>--json</code>.
+            </p>
+            <div class="table-wrap">
+              <table class="fluent-table">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Significado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>0</code></td>
+                    <td>Operación completada con éxito.</td>
+                  </tr>
+                  <tr>
+                    <td><code>1</code></td>
+                    <td>Error de ejecución (Git, GitHub CLI, red, permisos o script fallido).</td>
+                  </tr>
+                  <tr>
+                    <td><code>2</code></td>
+                    <td>Error de uso o flags/confirmaciones requeridas (<code>--accept</code>, <code>-y</code>, <code>-m</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>3</code></td>
+                    <td>Conflictos detectados que requieren resolución.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <strong>repos</strong> · DevToolsCli · TypeScript + React (Ink) + Bun
+      </div>
+      <div class="footer-links">
+        <a href="./install.sh">install.sh</a>
+        <a href="./install.ps1">install.ps1</a>
+        <a href="https://github.com/DevToolsCli/repos/blob/main/CLI_CONFIG_GUIDE.md" target="_blank" rel="noopener">Guía de configuración</a>
+        <a href="https://github.com/DevToolsCli/repos/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./simulator.js"></script>
+</body>
+</html>

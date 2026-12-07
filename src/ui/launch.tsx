@@ -208,7 +208,7 @@ export async function runBranchManager(
   ctx: WorkspaceContext,
   repoDir: string,
   repoName: string,
-  initialAction: 'switch' | 'delete' = 'switch'
+  initialAction: 'switch' | 'delete' | 'create' = 'switch'
 ): Promise<void> {
   const res = await runInk<BranchManagerExit>((done) => (
     <BranchManager ctx={ctx} repoDir={repoDir} repoName={repoName} initialAction={initialAction} onDone={done} />

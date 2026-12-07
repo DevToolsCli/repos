@@ -114,20 +114,20 @@ Define con booleanos el gestor de paquetes a ejecutar automáticamente tras clon
 - \`repos unfocus [--no-cd]\` — Quita el foco local de la rama actual (incluso si tiene foco inicial) y vuelve a la raíz del repo.
 - \`repos doctor [--fix <id|code|all>] [--no-network]\`
 
-### Ramas (\`repos branch\`)
+### Ramas (\`repos branch\` / atajos \`repos new\` · \`repos delete\`)
 - \`repos branch\` / \`repos branch switch [name] [--fetch]\`
 - \`repos branch list\`
-- \`repos branch new <name> [-m <msg>] [--base <branch>] [--title <t>] [--body <txt>] [--body-file <path>] [--no-pr]\`
-- \`repos branch delete [name] [-y]\`
+- \`repos new branch [name]\` (equivalente a \`repos branch new [name]\`) \`[-m <msg>] [--base <branch>] [--title <t>] [--body <txt>] [--body-file <path>] [--no-pr]\`
+- \`repos delete branch [name] [-y]\` (equivalente a \`repos branch delete [name] [-y]\`)
 
-### Pull Requests (\`repos pr\`)
+### Pull Requests (\`repos pr\` y atajos directos)
 - \`repos pr\` — Menú interactivo de PRs (en TUI) o vista del PR actual (sin TTY).
-- \`repos pr create [--title <t>] [--body <txt>] [--body-file <path>] [--base <branch>] [--draft|--ready] [--reviewer <u...>] [--assignee <u...>]\`
+- \`repos new pr\` / \`repos pr create [--title <t>] [--body <txt>] [--body-file <path>] [--base <branch>] [--draft|--ready] [--reviewer <u...>] [--assignee <u...>]\`
 - \`repos pr edit [pr] [--title <t>] [--body <txt>] [--body-file <path>] [--base <branch>] [--ready|--draft] [--reviewer <u...>] [--assignee <u...>]\`
 - \`repos pr view [pr]\`
-- \`repos pr review [--reviewer <u>] [--assignee <u>] [--title <t>] [--body <txt>] [--body-file <path>] [--no-hooks]\`
-- \`repos pr inbox [--list] [--merge <pr> --title <t> --body <txt>] [--return <pr> --reason <txt>] [--reject <pr> --reason <txt>] [--open <pr>]\`
-- \`repos pr returned [--list] [--resume <pr> --comment <txt>]\`
+- \`repos review\` / \`repos pr review [--reviewer <u>] [--assignee <u>] [--title <t>] [--body <txt>] [--body-file <path>] [--no-hooks]\`
+- \`repos inbox\` / \`repos pr inbox [--list] [--merge <pr> --title <t> --body <txt>] [--return <pr> --reason <txt>] [--reject <pr> --reason <txt>] [--open <pr>]\`
+- \`repos returned\` / \`repos pr returned [--list] [--resume <pr> --comment <txt>]\`
 
 ### Configuración interactiva y por rama (\`repos config\`)
 - \`repos config [--repo <root|repo>] [--branch <rama>]\` — Panel TUI de 3 niveles: **1) Repositorio** (\`[root]\` primero y sub-repos abajo) → **2) Rama** → **3) Configuración de esa rama** (\`repos.config.json\` para root; \`auto-repo.json\`, \`auto.json\`, \`.repos.json\` y \`.repos/focus/<rama>.json\` para sub-repos). Crea archivos faltantes, hace commit aislado y sube a \`origin/<rama>\` (usando worktree temporal si editas otra rama).

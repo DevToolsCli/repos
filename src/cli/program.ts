@@ -862,6 +862,324 @@ export function buildProgram(): Command {
       emitOutput(rt, payload, lines.join('\n'));
     });
 
+  // ---------- Reusable branch & PR command builders ----------
+  const registerBranchNew = (parent: Command, cmdName: string, aliasName?: string) => {
+    const cmd = parent.command(`${cmdName} [name]`);
+    if (aliasName) cmd.alias(aliasName);
+    cmd
+      .description('Crear rama, commit inicial vacio, push -u y PR en borrador (con titulo y descripcion)')
+      .option('-m, --message <msg>', 'Mensaje del commit inicial vacio')
+      .option('--base <branch>', 'Rama base del PR')
+      .option('--title <title>', 'Titulo del PR en borrador')
+      .option('--body <text>', 'Descripcion (body) del PR en borrador')
+      .option('--body-file <path>', 'Archivo con la descripcion del PR')
+      .option('--no-pr', 'No crear PR en borrador')
+      .action(async (name: string | undefined, cmdOpts) => {
+        const rt = getRuntime(program);
+        const ctx = getCtx(rt);
+        const { repoDir, repoName } = requireRepo(ctx);
+        const tty = isTtyAvailable(rt) && !rt.json;
+
+        if (!name) {
+          if (!tty) {
+            throw new ReposError('Falta el nombre de la rama: repos new branch <name>', EXIT_USAGE);
+          }
+          const ui = await loadUi();
+          await ui.runBranchManager(ctx, repoDir, repoName, 'create');
+          return;
+        }
+
+        let prTitle: string | undefined = cmdOpts.title;
+        let prBody: string | undefined = cmdOpts.body;
+        const prBodyFile: string | undefined = cmdOpts.bodyFile;
+
+        if (tty && cmdOpts.pr !== false && prTitle === undefined && prBody === undefined && !prBodyFile) {
+          const ui = await loadUi();
+          const input = await ui.promptPrMeta({
+            header: `repos new branch · ${repoName} · ${name}`,
+            defaultTitle: name,
+          });
+          if (!input) return;
+          prTitle = input.title;
+          prBody = input.body;
+        }
+
+        const res = createBranch(ctx, repoDir, {
+          branch: name,
+          message: cmdOpts.message,
+          base: cmdOpts.base,
+          prTitle,
+          prBody,
+          prBodyFile,
+          noPr: cmdOpts.pr === false,
+          nonInteractive: !tty,
+        });
+
+        const lines = [fmt.green(`✓ Rama "${res.branch}" creada desde "${res.base}" y publicada en origin.`)];
+        if (res.dirtyWarning) lines.push(fmt.yellow('Aviso: habia cambios locales sin stage; se mantienen en el arbol.'));
+        if (res.pr?.id) lines.push(fmt.green(`✓ PR #${res.pr.id} borrador: ${res.pr.url || ''}`));
+        if (res.prWarning) lines.push(fmt.yellow(`Aviso PR: ${res.prWarning}`));
+        emitOutput(rt, res, lines.join('\n'));
+      });
+    return cmd;
+  };
+
+  const registerBranchDelete = (parent: Command, cmdName: string, aliasName?: string) => {
+    const cmd = parent.command(`${cmdName} [name]`);
+    if (aliasName) cmd.alias(aliasName);
+    cmd
+      .description('Eliminar una rama en local y en origin')
+      .option('-y, --yes', 'Confirmar eliminacion sin preguntar')
+      .action(async (name: string | undefined, cmdOpts) => {
+        const rt = getRuntime(program);
+        const yes = rt.yes || Boolean(cmdOpts.yes);
+        const ctx = getCtx(rt);
+        const { repoDir, repoName } = requireRepo(ctx);
+        const tty = isTtyAvailable(rt) && !rt.json;
+
+        if (!name) {
+          if (!tty) throw new ReposError('Falta el nombre de la rama: repos delete branch <name> -y', EXIT_USAGE);
+          const ui = await loadUi();
+          await ui.runBranchManager(ctx, repoDir, repoName, 'delete');
+          return;
+        }
+
+        if (!yes) {
+          if (!tty) throw new ReposError(`Usa -y/--yes para eliminar "${name}" sin TTY.`, EXIT_USAGE);
+          const ui = await loadUi();
+          const confirmed = await ui.runConfirmModal({
+            title: `Eliminar rama "${name}"`,
+            message: `Se eliminara "${name}" en local y origin (si existe).`,
+            confirmLabel: 'Eliminar rama',
+          });
+          if (!confirmed) return;
+        }
+
+        const res = deleteBranch(ctx, repoDir, name, { nonInteractive: !tty });
+        emitOutput(
+          rt,
+          res,
+          fmt.green(
+            `✓ Rama "${res.branch}" eliminada (${[res.deletedLocal ? 'local' : '', res.deletedRemote ? 'origin' : ''].filter(Boolean).join(' + ')}).`
+          )
+        );
+      });
+    return cmd;
+  };
+
+  const registerPrCreate = (parent: Command, cmdName: string) => {
+    return parent
+      .command(cmdName)
+      .description('Crear Pull Request para la rama actual')
+      .option('--title <title>', 'Titulo del PR')
+      .option('--body <text>', 'Descripcion (body) del PR')
+      .option('--body-file <path>', 'Archivo con la descripcion del PR')
+      .option('--base <branch>', 'Rama destino (base)')
+      .option('--draft', 'Crear como borrador')
+      .option('--ready', 'Crear listo para revision')
+      .option('--reviewer <user>', 'Reviewer (repetible)', collect, [])
+      .option('--assignee <user>', 'Assignee (repetible)', collect, [])
+      .action(async (cmdOpts) => {
+        const rt = getRuntime(program);
+        const ctx = getCtx(rt);
+        const { repoDir, repoName } = requireRepo(ctx);
+        const tty = isTtyAvailable(rt) && !rt.json;
+        const branch = gitOut(repoDir, ['branch', '--show-current']);
+        if (!branch) throw new ReposError('HEAD desacoplado.');
+        const base = cmdOpts.base || ctx.config.protectedBranches[0] || 'main';
+
+        let title: string | undefined = cmdOpts.title;
+        let body: string | undefined = cmdOpts.body;
+        if (tty && title === undefined && body === undefined && !cmdOpts.bodyFile) {
+          const ui = await loadUi();
+          const input = await ui.promptPrMeta({ header: `repos pr create · ${repoName} (${branch} → ${base})`, defaultTitle: branch });
+          if (!input) return;
+          title = input.title;
+          body = input.body;
+        }
+
+        const pr = createPr(repoDir, {
+          branch,
+          base,
+          title,
+          body,
+          bodyFile: cmdOpts.bodyFile,
+          draft: Boolean(cmdOpts.draft && !cmdOpts.ready),
+          reviewers: cmdOpts.reviewer,
+          assignees: cmdOpts.assignee,
+          nonInteractive: !tty,
+        });
+        emitOutput(rt, pr, fmt.green(`✓ PR #${pr.id || ''} creado: ${pr.url || ''}`));
+      });
+  };
+
+  const registerPrReview = (parent: Command, desc: string) => {
+    return parent
+      .command('review')
+      .description(desc)
+      .option('--reviewer <user>', 'Usuario reviewer en GitHub')
+      .option('--assignee <user>', 'Usuario assignee (por defecto igual al reviewer)')
+      .option('--title <title>', 'Actualizar titulo del PR antes de pedir review')
+      .option('--body <text>', 'Actualizar descripcion del PR antes de pedir review')
+      .option('--body-file <path>', 'Archivo con la descripcion del PR')
+      .option('--no-hooks', 'Omitir commands_up de auto.json')
+      .action(async (cmdOpts) => {
+        const rt = getRuntime(program);
+        const ctx = getCtx(rt);
+        const { repoDir, repoName } = requireRepo(ctx);
+        const tty = isTtyAvailable(rt) && !rt.json;
+
+        if (!cmdOpts.reviewer) {
+          if (!tty) throw new ReposError('Sin TTY debes indicar --reviewer <usuario>.', EXIT_USAGE);
+          const ui = await loadUi();
+          await ui.runPrReviewFlow(ctx, repoDir, repoName, {
+            title: cmdOpts.title,
+            body: cmdOpts.body,
+            bodyFile: cmdOpts.bodyFile,
+            noHooks: cmdOpts.hooks === false,
+          });
+          return;
+        }
+
+        const res = requestPrReview(ctx, repoDir, {
+          reviewer: cmdOpts.reviewer,
+          assignee: cmdOpts.assignee,
+          title: cmdOpts.title,
+          body: cmdOpts.body,
+          bodyFile: cmdOpts.bodyFile,
+          noHooks: cmdOpts.hooks === false,
+          nonInteractive: !tty,
+          quiet: rt.quiet || rt.json,
+          runAutoStep: (b) => {
+            runAutoReviewCommitStep(ctx, repoDir, b, { nonInteractive: !tty, quiet: rt.quiet || rt.json });
+          },
+        });
+        const lines = [fmt.green(`✓ PR #${res.pr.id} asignado a @${res.reviewer} (assignee: @${res.assignee}).`)];
+        if (res.reviewerWarning) lines.push(fmt.yellow(`Aviso reviewer: ${res.reviewerWarning}`));
+        emitOutput(rt, res, lines.join('\n'));
+      });
+  };
+
+  const registerPrInbox = (parent: Command, desc: string) => {
+    return parent
+      .command('inbox')
+      .alias('check')
+      .description(desc)
+      .option('--list', 'Solo listar PRs asignados')
+      .option('--merge <pr>', 'Integrar PR (squash) por numero')
+      .option('--title <title>', 'Titulo del commit squash al usar --merge')
+      .option('--body <text>', 'Cuerpo del commit squash al usar --merge')
+      .option('--body-file <path>', 'Archivo con cuerpo del commit squash')
+      .option('--return <pr>', 'Devolver PR por numero')
+      .option('--reject <pr>', 'Rechazar/cerrar PR por numero')
+      .option('--reason <text>', 'Motivo al devolver o rechazar')
+      .option('--open <pr>', 'Abrir PR en navegador')
+      .action(async (cmdOpts) => {
+        const rt = getRuntime(program);
+        const ctx = getCtx(rt);
+        const { repoDir, repoName } = requireRepo(ctx);
+        const tty = isTtyAvailable(rt) && !rt.json;
+
+        const hasAction = Boolean(cmdOpts.list || cmdOpts.merge || cmdOpts.return || cmdOpts.reject || cmdOpts.open);
+        if (tty && !hasAction) {
+          const ui = await loadUi();
+          await ui.runPrInbox(ctx, repoDir, repoName);
+          return;
+        }
+
+        const { me, prs } = listAssignedPrs(repoDir, !tty);
+        const findPr = (numStr: string) => {
+          const n = Number(numStr);
+          const found = prs.find((p) => p.number === n);
+          return found || viewPr(repoDir, numStr, !tty);
+        };
+
+        if (cmdOpts.open) {
+          const pr = findPr(cmdOpts.open);
+          const opened = openInBrowser(repoDir, pr.url, pr.number);
+          emitOutput(rt, { number: pr.number, url: pr.url, opened }, opened ? `Abierto #${pr.number}` : pr.url);
+          return;
+        }
+        if (cmdOpts.merge) {
+          const pr = findPr(cmdOpts.merge);
+          const res = integratePr(ctx, repoDir, pr, {
+            title: cmdOpts.title,
+            body: cmdOpts.body,
+            bodyFile: cmdOpts.bodyFile,
+            nonInteractive: !tty,
+            quiet: rt.quiet || rt.json,
+          });
+          emitOutput(rt, res, fmt.green(`✓ PR #${res.number} integrado en "${res.base}" y rama "${res.head}" eliminada.`));
+          return;
+        }
+        if (cmdOpts.return) {
+          if (!cmdOpts.reason) throw new ReposError('Al usar --return debes indicar --reason "<motivo>".', EXIT_USAGE);
+          const pr = findPr(cmdOpts.return);
+          const res = returnPr(repoDir, pr, me, cmdOpts.reason, !tty);
+          emitOutput(rt, res, fmt.green(`✓ PR #${res.number} devuelto${res.author ? ` a @${res.author}` : ''}.`));
+          return;
+        }
+        if (cmdOpts.reject) {
+          const pr = findPr(cmdOpts.reject);
+          const res = rejectPr(repoDir, pr, cmdOpts.reason, !tty);
+          emitOutput(rt, res, fmt.green(`✓ PR #${res.number} rechazado y cerrado.`));
+          return;
+        }
+
+        emitOutput(
+          rt,
+          { me, prs },
+          prs.length
+            ? prs.map((p) => `#${p.number} ${p.title} (${p.headRefName} → ${p.baseRefName})`).join('\n')
+            : `No tienes PRs abiertas asignadas en ${repoName} (@${me}).`
+        );
+      });
+  };
+
+  const registerPrReturned = (parent: Command, desc: string) => {
+    return parent
+      .command('returned')
+      .alias('recheck')
+      .description(desc)
+      .option('--list', 'Solo listar PRs devueltos/cerrados')
+      .option('--resume <pr>', 'Retomar un PR por numero')
+      .option('--comment <text>', 'Comentario opcional al retomar')
+      .action(async (cmdOpts) => {
+        const rt = getRuntime(program);
+        const ctx = getCtx(rt);
+        const { repoDir, repoName } = requireRepo(ctx);
+        const tty = isTtyAvailable(rt) && !rt.json;
+
+        if (tty && !cmdOpts.list && !cmdOpts.resume) {
+          const ui = await loadUi();
+          await ui.runPrReturned(ctx, repoDir, repoName);
+          return;
+        }
+
+        const { me, prs } = listReturnedPrs(repoDir, !tty);
+        if (cmdOpts.resume) {
+          const n = Number(cmdOpts.resume);
+          const pr = prs.find((p) => p.number === n) || viewPr(repoDir, String(cmdOpts.resume), !tty);
+          const res = resumeReturnedPr(ctx, repoDir, pr, me, { comment: cmdOpts.comment, nonInteractive: !tty });
+          emitOutput(rt, res, fmt.green(`✓ PR #${res.number} (${res.head}) retomado y activo.`));
+          return;
+        }
+
+        emitOutput(
+          rt,
+          { me, prs },
+          prs.length
+            ? prs
+                .map((p) => {
+                  const cm = p.feedback.lastReviewerComment;
+                  return `#${p.number} [${p.state}] ${p.title}${cm ? ` — @${cm.author}: "${cm.text}"` : ''}`;
+                })
+                .join('\n')
+            : `No tienes PRs devueltos ni cerrados en ${repoName} (@${me}).`
+        );
+      });
+  };
+
   // ---------- repos branch ----------
   const branchCmd = program
     .command('branch')
@@ -939,93 +1257,21 @@ export function buildProgram(): Command {
       );
     });
 
-  branchCmd
-    .command('new <name>')
-    .description('Crear rama, commit inicial vacio, push -u y PR en borrador (con titulo y descripcion)')
-    .option('-m, --message <msg>', 'Mensaje del commit inicial vacio')
-    .option('--base <branch>', 'Rama base del PR')
-    .option('--title <title>', 'Titulo del PR en borrador')
-    .option('--body <text>', 'Descripcion (body) del PR en borrador')
-    .option('--body-file <path>', 'Archivo con la descripcion del PR')
-    .option('--no-pr', 'No crear PR en borrador')
-    .action(async (name: string, cmdOpts) => {
-      const rt = getRuntime(program);
-      const ctx = getCtx(rt);
-      const { repoDir, repoName } = requireRepo(ctx);
-      const tty = isTtyAvailable(rt) && !rt.json;
+  registerBranchNew(branchCmd, 'new');
+  registerBranchDelete(branchCmd, 'delete', 'del');
 
-      let prTitle: string | undefined = cmdOpts.title;
-      let prBody: string | undefined = cmdOpts.body;
-      const prBodyFile: string | undefined = cmdOpts.bodyFile;
+  // ---------- Intuitive verb-first shortcuts: repos new / repos delete ----------
+  const newCmd = program
+    .command('new')
+    .description('Crear recursos rapidamente (repos new branch [name] | repos new pr)');
+  registerBranchNew(newCmd, 'branch', 'br');
+  registerPrCreate(newCmd, 'pr');
 
-      if (tty && cmdOpts.pr !== false && prTitle === undefined && prBody === undefined && !prBodyFile) {
-        const ui = await loadUi();
-        const input = await ui.promptPrMeta({
-          header: `repos branch new · ${repoName} · ${name}`,
-          defaultTitle: name,
-        });
-        if (!input) return;
-        prTitle = input.title;
-        prBody = input.body;
-      }
-
-      const res = createBranch(ctx, repoDir, {
-        branch: name,
-        message: cmdOpts.message,
-        base: cmdOpts.base,
-        prTitle,
-        prBody,
-        prBodyFile,
-        noPr: cmdOpts.pr === false,
-        nonInteractive: !tty,
-      });
-
-      const lines = [fmt.green(`✓ Rama "${res.branch}" creada desde "${res.base}" y publicada en origin.`)];
-      if (res.dirtyWarning) lines.push(fmt.yellow('Aviso: habia cambios locales sin stage; se mantienen en el arbol.'));
-      if (res.pr?.id) lines.push(fmt.green(`✓ PR #${res.pr.id} borrador: ${res.pr.url || ''}`));
-      if (res.prWarning) lines.push(fmt.yellow(`Aviso PR: ${res.prWarning}`));
-      emitOutput(rt, res, lines.join('\n'));
-    });
-
-  branchCmd
-    .command('delete [name]')
+  const deleteCmd = program
+    .command('delete')
     .alias('del')
-    .description('Eliminar una rama en local y en origin')
-    .option('-y, --yes', 'Confirmar eliminacion sin preguntar')
-    .action(async (name: string | undefined, cmdOpts) => {
-      const rt = getRuntime(program);
-      const yes = rt.yes || Boolean(cmdOpts.yes);
-      const ctx = getCtx(rt);
-      const { repoDir, repoName } = requireRepo(ctx);
-      const tty = isTtyAvailable(rt) && !rt.json;
-
-      if (!name) {
-        if (!tty) throw new ReposError('Falta el nombre de la rama: repos branch delete <name> -y', EXIT_USAGE);
-        const ui = await loadUi();
-        await ui.runBranchManager(ctx, repoDir, repoName, 'delete');
-        return;
-      }
-
-      if (!yes) {
-        if (!tty) throw new ReposError(`Usa -y/--yes para eliminar "${name}" sin TTY.`, EXIT_USAGE);
-        const ui = await loadUi();
-        const confirmed = await ui.runConfirmModal({
-          title: `Eliminar rama "${name}"`,
-          message: `Se eliminara "${name}" en local y origin (si existe).`,
-          confirmLabel: 'Eliminar rama',
-        });
-        if (!confirmed) return;
-      }
-
-      const res = deleteBranch(ctx, repoDir, name, { nonInteractive: !tty });
-      emitOutput(
-        rt,
-        res,
-        fmt.green(
-          `✓ Rama "${res.branch}" eliminada (${[res.deletedLocal ? 'local' : '', res.deletedRemote ? 'origin' : ''].filter(Boolean).join(' + ')}).`
-        )
-      );
-    });
+    .description('Eliminar recursos rapidamente (repos delete branch [name])');
+  registerBranchDelete(deleteCmd, 'branch', 'br');
 
   // ---------- repos pr ----------
   const prCmd = program
@@ -1044,49 +1290,7 @@ export function buildProgram(): Command {
       await ui.runPrHub(ctx, repoDir, repoName);
     });
 
-  prCmd
-    .command('create')
-    .description('Crear Pull Request para la rama actual')
-    .option('--title <title>', 'Titulo del PR')
-    .option('--body <text>', 'Descripcion (body) del PR')
-    .option('--body-file <path>', 'Archivo con la descripcion del PR')
-    .option('--base <branch>', 'Rama destino (base)')
-    .option('--draft', 'Crear como borrador')
-    .option('--ready', 'Crear listo para revision')
-    .option('--reviewer <user>', 'Reviewer (repetible)', collect, [])
-    .option('--assignee <user>', 'Assignee (repetible)', collect, [])
-    .action(async (cmdOpts) => {
-      const rt = getRuntime(program);
-      const ctx = getCtx(rt);
-      const { repoDir, repoName } = requireRepo(ctx);
-      const tty = isTtyAvailable(rt) && !rt.json;
-      const branch = gitOut(repoDir, ['branch', '--show-current']);
-      if (!branch) throw new ReposError('HEAD desacoplado.');
-      const base = cmdOpts.base || ctx.config.protectedBranches[0] || 'main';
-
-      let title: string | undefined = cmdOpts.title;
-      let body: string | undefined = cmdOpts.body;
-      if (tty && title === undefined && body === undefined && !cmdOpts.bodyFile) {
-        const ui = await loadUi();
-        const input = await ui.promptPrMeta({ header: `repos pr create · ${repoName} (${branch} → ${base})`, defaultTitle: branch });
-        if (!input) return;
-        title = input.title;
-        body = input.body;
-      }
-
-      const pr = createPr(repoDir, {
-        branch,
-        base,
-        title,
-        body,
-        bodyFile: cmdOpts.bodyFile,
-        draft: Boolean(cmdOpts.draft && !cmdOpts.ready),
-        reviewers: cmdOpts.reviewer,
-        assignees: cmdOpts.assignee,
-        nonInteractive: !tty,
-      });
-      emitOutput(rt, pr, fmt.green(`✓ PR #${pr.id || ''} creado: ${pr.url || ''}`));
-    });
+  registerPrCreate(prCmd, 'create');
 
   prCmd
     .command('edit [pr]')
@@ -1164,166 +1368,14 @@ export function buildProgram(): Command {
       emitOutput(rt, pr, lines.join('\n'));
     });
 
-  prCmd
-    .command('review')
-    .description('Ejecutar commands_up, actualizar descripcion opcional y asignar reviewer/assignee')
-    .option('--reviewer <user>', 'Usuario reviewer en GitHub')
-    .option('--assignee <user>', 'Usuario assignee (por defecto igual al reviewer)')
-    .option('--title <title>', 'Actualizar titulo del PR antes de pedir review')
-    .option('--body <text>', 'Actualizar descripcion del PR antes de pedir review')
-    .option('--body-file <path>', 'Archivo con la descripcion del PR')
-    .option('--no-hooks', 'Omitir commands_up de auto.json')
-    .action(async (cmdOpts) => {
-      const rt = getRuntime(program);
-      const ctx = getCtx(rt);
-      const { repoDir, repoName } = requireRepo(ctx);
-      const tty = isTtyAvailable(rt) && !rt.json;
+  registerPrReview(prCmd, 'Ejecutar commands_up, actualizar descripcion opcional y asignar reviewer/assignee');
+  registerPrInbox(prCmd, 'Bandeja de PRs asignados: abrir, integrar (squash), devolver o rechazar');
+  registerPrReturned(prCmd, 'Listar y retomar tus PRs devueltos o cerrados');
 
-      if (!cmdOpts.reviewer) {
-        if (!tty) throw new ReposError('Sin TTY debes indicar --reviewer <usuario>.', EXIT_USAGE);
-        const ui = await loadUi();
-        await ui.runPrReviewFlow(ctx, repoDir, repoName, {
-          title: cmdOpts.title,
-          body: cmdOpts.body,
-          bodyFile: cmdOpts.bodyFile,
-          noHooks: cmdOpts.hooks === false,
-        });
-        return;
-      }
-
-      const res = requestPrReview(ctx, repoDir, {
-        reviewer: cmdOpts.reviewer,
-        assignee: cmdOpts.assignee,
-        title: cmdOpts.title,
-        body: cmdOpts.body,
-        bodyFile: cmdOpts.bodyFile,
-        noHooks: cmdOpts.hooks === false,
-        nonInteractive: !tty,
-        quiet: rt.quiet || rt.json,
-        runAutoStep: (b) => {
-          runAutoReviewCommitStep(ctx, repoDir, b, { nonInteractive: !tty, quiet: rt.quiet || rt.json });
-        },
-      });
-      const lines = [fmt.green(`✓ PR #${res.pr.id} asignado a @${res.reviewer} (assignee: @${res.assignee}).`)];
-      if (res.reviewerWarning) lines.push(fmt.yellow(`Aviso reviewer: ${res.reviewerWarning}`));
-      emitOutput(rt, res, lines.join('\n'));
-    });
-
-  prCmd
-    .command('inbox')
-    .alias('check')
-    .description('Bandeja de PRs asignados: abrir, integrar (squash), devolver o rechazar')
-    .option('--list', 'Solo listar PRs asignados')
-    .option('--merge <pr>', 'Integrar PR (squash) por numero')
-    .option('--title <title>', 'Titulo del commit squash al usar --merge')
-    .option('--body <text>', 'Cuerpo del commit squash al usar --merge')
-    .option('--body-file <path>', 'Archivo con cuerpo del commit squash')
-    .option('--return <pr>', 'Devolver PR por numero')
-    .option('--reject <pr>', 'Rechazar/cerrar PR por numero')
-    .option('--reason <text>', 'Motivo al devolver o rechazar')
-    .option('--open <pr>', 'Abrir PR en navegador')
-    .action(async (cmdOpts) => {
-      const rt = getRuntime(program);
-      const ctx = getCtx(rt);
-      const { repoDir, repoName } = requireRepo(ctx);
-      const tty = isTtyAvailable(rt) && !rt.json;
-
-      const hasAction = Boolean(cmdOpts.list || cmdOpts.merge || cmdOpts.return || cmdOpts.reject || cmdOpts.open);
-      if (tty && !hasAction) {
-        const ui = await loadUi();
-        await ui.runPrInbox(ctx, repoDir, repoName);
-        return;
-      }
-
-      const { me, prs } = listAssignedPrs(repoDir, !tty);
-      const findPr = (numStr: string) => {
-        const n = Number(numStr);
-        const found = prs.find((p) => p.number === n);
-        return found || viewPr(repoDir, numStr, !tty);
-      };
-
-      if (cmdOpts.open) {
-        const pr = findPr(cmdOpts.open);
-        const opened = openInBrowser(repoDir, pr.url, pr.number);
-        emitOutput(rt, { number: pr.number, url: pr.url, opened }, opened ? `Abierto #${pr.number}` : pr.url);
-        return;
-      }
-      if (cmdOpts.merge) {
-        const pr = findPr(cmdOpts.merge);
-        const res = integratePr(ctx, repoDir, pr, {
-          title: cmdOpts.title,
-          body: cmdOpts.body,
-          bodyFile: cmdOpts.bodyFile,
-          nonInteractive: !tty,
-          quiet: rt.quiet || rt.json,
-        });
-        emitOutput(rt, res, fmt.green(`✓ PR #${res.number} integrado en "${res.base}" y rama "${res.head}" eliminada.`));
-        return;
-      }
-      if (cmdOpts.return) {
-        if (!cmdOpts.reason) throw new ReposError('Al usar --return debes indicar --reason "<motivo>".', EXIT_USAGE);
-        const pr = findPr(cmdOpts.return);
-        const res = returnPr(repoDir, pr, me, cmdOpts.reason, !tty);
-        emitOutput(rt, res, fmt.green(`✓ PR #${res.number} devuelto${res.author ? ` a @${res.author}` : ''}.`));
-        return;
-      }
-      if (cmdOpts.reject) {
-        const pr = findPr(cmdOpts.reject);
-        const res = rejectPr(repoDir, pr, cmdOpts.reason, !tty);
-        emitOutput(rt, res, fmt.green(`✓ PR #${res.number} rechazado y cerrado.`));
-        return;
-      }
-
-      emitOutput(
-        rt,
-        { me, prs },
-        prs.length
-          ? prs.map((p) => `#${p.number} ${p.title} (${p.headRefName} → ${p.baseRefName})`).join('\n')
-          : `No tienes PRs abiertas asignadas en ${repoName} (@${me}).`
-      );
-    });
-
-  prCmd
-    .command('returned')
-    .alias('recheck')
-    .description('Listar y retomar tus PRs devueltos o cerrados')
-    .option('--list', 'Solo listar PRs devueltos/cerrados')
-    .option('--resume <pr>', 'Retomar un PR por numero')
-    .option('--comment <text>', 'Comentario opcional al retomar')
-    .action(async (cmdOpts) => {
-      const rt = getRuntime(program);
-      const ctx = getCtx(rt);
-      const { repoDir, repoName } = requireRepo(ctx);
-      const tty = isTtyAvailable(rt) && !rt.json;
-
-      if (tty && !cmdOpts.list && !cmdOpts.resume) {
-        const ui = await loadUi();
-        await ui.runPrReturned(ctx, repoDir, repoName);
-        return;
-      }
-
-      const { me, prs } = listReturnedPrs(repoDir, !tty);
-      if (cmdOpts.resume) {
-        const n = Number(cmdOpts.resume);
-        const pr = prs.find((p) => p.number === n) || viewPr(repoDir, String(cmdOpts.resume), !tty);
-        const res = resumeReturnedPr(ctx, repoDir, pr, me, { comment: cmdOpts.comment, nonInteractive: !tty });
-        emitOutput(rt, res, fmt.green(`✓ PR #${res.number} (${res.head}) retomado y activo.`));
-        return;
-      }
-
-      emitOutput(
-        rt,
-        { me, prs },
-        prs.length
-          ? prs
-              .map((p) => {
-                const cm = p.feedback.lastReviewerComment;
-                return `#${p.number} [${p.state}] ${p.title}${cm ? ` — @${cm.author}: "${cm.text}"` : ''}`;
-              })
-              .join('\n')
-          : `No tienes PRs devueltos ni cerrados en ${repoName} (@${me}).`
-      );
-    });
+  // ---------- Direct top-level PR shortcuts: repos review / repos inbox / repos returned ----------
+  registerPrReview(program, 'Atajo de "repos pr review": ejecutar commands_up y asignar reviewer/assignee');
+  registerPrInbox(program, 'Atajo de "repos pr inbox": bandeja de PRs asignados (merge, devolver o rechazar)');
+  registerPrReturned(program, 'Atajo de "repos pr returned": listar y retomar PRs devueltos o cerrados');
 
   // ---------- multi-repo commands (top-level under "repos") ----------
 

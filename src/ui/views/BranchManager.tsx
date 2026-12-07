@@ -14,7 +14,7 @@ export const BranchManager: React.FC<{
   ctx: WorkspaceContext;
   repoDir: string;
   repoName: string;
-  initialAction?: 'switch' | 'delete';
+  initialAction?: 'switch' | 'delete' | 'create';
   onDone: (res: BranchManagerExit) => void;
 }> = ({ ctx, repoDir, repoName, initialAction = 'switch', onDone }) => {
   const { exit } = useApp();

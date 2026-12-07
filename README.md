@@ -152,11 +152,11 @@ repos sync --all --accept     # Modo directo / sin TTY (obligatorio pasar --acce
 ![Selector interactivo de ramas](./images/tui-branch.png)
 
 ```bash
-repos branch                  # Cambiar/borrar ramas (Tab), nueva (Ctrl+N), focus (Ctrl+F), fetch (Ctrl+R)
-repos branch list             # Listar ramas locales y remotas con estado (↑ pendientes)
-repos branch switch <rama>    # Cambiar de rama (admite --fetch)
-repos branch new <rama>       # Crea rama + commit vacío + push -u + PR borrador (título y descripción)
-repos branch delete <rama> -y # Elimina rama en local y en origin (protege main/master)
+repos branch                     # Cambiar/borrar ramas (Tab), nueva (Ctrl+N), focus (Ctrl+F), fetch (Ctrl+R)
+repos new branch [rama]          # Crea rama + commit vacío + push -u + PR borrador (alias de repos branch new)
+repos delete branch [rama] -y    # Elimina rama en local y en origin (alias de repos branch delete)
+repos branch list                # Listar ramas locales y remotas con estado (↑ pendientes)
+repos branch switch <rama>       # Cambiar de rama (admite --fetch)
 ```
 
 ![Asistente de commit y resolución de conflictos](./images/tui-commit.png)
@@ -212,12 +212,12 @@ Soporte completo para **título y descripción (`--body` / `--body-file`)**, rev
 
 ```bash
 repos pr                                                                      # Menú interactivo de PRs
-repos pr create [--title <t>] [--body <txt>] [--body-file <path>] [--draft|--ready]
+repos new pr [--title <t>] [--body <txt>] [--body-file <path>] [--draft|--ready]  # Equivalente a repos pr create
 repos pr edit [pr] [--title <t>] [--body <txt>] [--body-file <path>] [--ready|--draft]
 repos pr view [pr]
-repos pr review [--reviewer <u>] [--assignee <u>] [--title <t>] [--body <txt>]
-repos pr inbox      # Revisar PRs asignados: abrir, integrar (squash), devolver o rechazar
-repos pr returned   # Ver comentario del revisor y retomar PRs devueltos/cerrados
+repos review [--reviewer <u>] [--assignee <u>] [--title <t>] [--body <txt>]   # Atajo de repos pr review
+repos inbox      # Atajo de repos pr inbox: abrir, integrar (squash), devolver o rechazar
+repos returned   # Atajo de repos pr returned: ver comentario del revisor y retomar PRs devueltos/cerrados
 ```
 
 ---
@@ -286,18 +286,18 @@ Cuando `repos` se ejecuta sin terminal interactiva (o con `--non-interactive` / 
 repos list --json
 
 # Crear rama + PR con título y descripción desde archivo Markdown
-repos branch new feat/login --title "Login OAuth" --body-file ./pr-desc.md --json
+repos new branch feat/login --title "Login OAuth" --body-file ./pr-desc.md --json
 
 # Commit completo sin interacción resolviendo conflictos con estrategia definida
 repos commit -m "feat/agrega guard jwt" --on-conflict abort --json
 
 # Solicitar review actualizando descripción y sin hooks
-repos pr review --reviewer @lider --body "Listo para QA" --no-hooks --json
+repos review --reviewer @lider --body "Listo para QA" --no-hooks --json
 
 # Integrar o devolver un PR desde la bandeja
-repos pr inbox --merge 42 --title "feat/login (#42)" --json
-repos pr inbox --return 42 --reason "Falta test unitario del guard" --json
-repos pr returned --resume 42 --comment "Tests agregados" --json
+repos inbox --merge 42 --title "feat/login (#42)" --json
+repos inbox --return 42 --reason "Falta test unitario del guard" --json
+repos returned --resume 42 --comment "Tests agregados" --json
 
 # Enlazar repo de unificación existente o marcar standalone
 repos init --org mi-org --root-repo mi-org-workspace --clone-root --json

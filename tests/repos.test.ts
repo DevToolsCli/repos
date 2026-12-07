@@ -876,4 +876,48 @@ exit 0
     expect(calls.length).toBe(3);
     expect(calls[2]).toBe(`npm|${plainWork}|install`);
   });
+
+  test('verb-first branch shortcuts (new/delete branch) and top-level PR shortcuts (review/inbox/returned) work', () => {
+    // Help surfaces all new shortcuts
+    const h = runRepos(['help'], tmpBase);
+    expect(h.status).toBe(0);
+    expect(h.stdout).toContain('new');
+    expect(h.stdout).toContain('delete');
+    expect(h.stdout).toContain('review');
+    expect(h.stdout).toContain('inbox');
+    expect(h.stdout).toContain('returned');
+
+    expect(runRepos(['help', 'new'], tmpBase).stdout).toContain('branch');
+    expect(runRepos(['help', 'new'], tmpBase).stdout).toContain('pr');
+    expect(runRepos(['help', 'delete'], tmpBase).stdout).toContain('branch');
+    expect(runRepos(['help', 'review'], tmpBase).stdout).toContain('--reviewer');
+    expect(runRepos(['help', 'inbox'], tmpBase).stdout).toContain('--merge');
+    expect(runRepos(['help', 'returned'], tmpBase).stdout).toContain('--resume');
+
+    // End-to-end: repos new branch + repos delete branch on a fresh repo
+    const base = path.join(tmpBase, 'shortcut-ws');
+    fs.mkdirSync(base, { recursive: true });
+    const { work } = initBareAndClone(base, 'shortcut-repo');
+
+    const created = runRepos(['new', 'branch', 'feat/shortcut-test', '--no-pr', '--json'], work);
+    expect(created.status).toBe(0);
+    const createdJson = JSON.parse(created.stdout);
+    expect(createdJson.ok).toBe(true);
+    expect(createdJson.data.branch).toBe('feat/shortcut-test');
+    expect(run('git', ['branch', '--show-current'], work).stdout.trim()).toBe('feat/shortcut-test');
+
+    // Top-level `repos review` without --reviewer in non-TTY hits the exact PR review handler
+    const revErr = runRepos(['review', '--json'], work);
+    expect(revErr.status).toBe(2);
+    expect(JSON.parse(revErr.stderr).error.message).toContain('--reviewer');
+
+    // Delete via `repos delete branch <name> -y`
+    const deleted = runRepos(['delete', 'branch', 'feat/shortcut-test', '-y', '--json'], work);
+    expect(deleted.status).toBe(0);
+    const deletedJson = JSON.parse(deleted.stdout);
+    expect(deletedJson.ok).toBe(true);
+    expect(deletedJson.data.deletedLocal).toBe(true);
+    expect(deletedJson.data.deletedRemote).toBe(true);
+    expect(run('git', ['branch', '--show-current'], work).stdout.trim()).toBe('main');
+  });
 });

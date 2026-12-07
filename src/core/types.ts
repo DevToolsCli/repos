@@ -4,7 +4,7 @@ export const EXIT_USAGE = 2;
 export const EXIT_CONFLICT = 3;
 
 declare const __REPOS_VERSION__: string | undefined;
-export const REPOS_VERSION = typeof __REPOS_VERSION__ === 'string' ? __REPOS_VERSION__ : '2.0.0-dev';
+export const REPOS_VERSION = typeof __REPOS_VERSION__ === 'string' ? __REPOS_VERSION__ : '2.1.0-dev';
 
 export class ReposError extends Error {
   readonly exitCode: number;
