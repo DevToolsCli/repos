@@ -2,6 +2,190 @@
   'use strict';
 
   // =========================================================================
+  // 0. Theme Toggle with Ink-in-Water Radial Diffusion Transition
+  // =========================================================================
+  const THEME_KEY = 'repos_docs_theme_v1';
+  const rootEl = document.documentElement;
+  const themeToggleBtn = document.getElementById('theme-toggle');
+  const themeToggleLabel = document.getElementById('theme-toggle-label');
+  const metaThemeColor = document.getElementById('meta-theme-color');
+  let activeThemeTransition = null;
+  let transitionSeq = 0;
+
+  function getCurrentTheme() {
+    return rootEl.dataset.theme === 'dark' ? 'dark' : 'light';
+  }
+
+  function applyTheme(theme) {
+    const isDark = theme === 'dark';
+    rootEl.dataset.theme = isDark ? 'dark' : 'light';
+    if (themeToggleLabel) {
+      themeToggleLabel.textContent = isDark ? 'Claro' : 'Oscuro';
+    }
+    if (themeToggleBtn) {
+      themeToggleBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+      themeToggleBtn.setAttribute(
+        'aria-label',
+        isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'
+      );
+    }
+    if (metaThemeColor) {
+      metaThemeColor.setAttribute('content', isDark ? '#1b1a19' : '#ffffff');
+    }
+  }
+
+  function persistTheme(theme) {
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Ignore storage errors in private / restricted browsing modes
+    }
+  }
+
+  function spawnFallbackInkWave(x, y, maxRadius, toDark) {
+    const overlay = document.createElement('div');
+    overlay.className = 'ink-wave-overlay';
+    const drop = document.createElement('div');
+    drop.className = 'ink-wave-drop';
+    drop.style.setProperty('--ink-x', `${x}px`);
+    drop.style.setProperty('--ink-y', `${y}px`);
+    drop.style.setProperty(
+      '--ink-tint-ring',
+      toDark ? 'rgba(20, 26, 36, 0.38)' : 'rgba(235, 244, 255, 0.55)'
+    );
+    drop.style.setProperty(
+      '--ink-tint-edge',
+      toDark ? 'rgba(71, 158, 245, 0.18)' : 'rgba(0, 103, 184, 0.14)'
+    );
+    overlay.appendChild(drop);
+    document.body.appendChild(overlay);
+
+    const scale = (maxRadius * 2.2) / 24;
+    const anim = drop.animate(
+      [
+        { transform: 'translate(-50%, -50%) scale(0)', opacity: 0.9 },
+        { transform: `translate(-50%, -50%) scale(${scale * 0.55})`, opacity: 0.55, offset: 0.45 },
+        { transform: `translate(-50%, -50%) scale(${scale})`, opacity: 0 },
+      ],
+      { duration: 720, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+    );
+    anim.onfinish = () => overlay.remove();
+  }
+
+  function toggleThemeWithInkDrop(event) {
+    const nextTheme = getCurrentTheme() === 'dark' ? 'light' : 'dark';
+    persistTheme(nextTheme);
+
+    const reducedMotion =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      applyTheme(nextTheme);
+      return;
+    }
+
+    // Origin at pointer click or center of toggle button (for keyboard activation)
+    let x = window.innerWidth - 80;
+    let y = 27;
+    if (event && event.clientX > 0 && event.clientY > 0) {
+      x = event.clientX;
+      y = event.clientY;
+    } else if (themeToggleBtn) {
+      const rect = themeToggleBtn.getBoundingClientRect();
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+
+    const maxRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    if (typeof document.startViewTransition === 'function') {
+      if (activeThemeTransition && typeof activeThemeTransition.skipTransition === 'function') {
+        activeThemeTransition.skipTransition();
+      }
+      const seq = ++transitionSeq;
+      const supportsProperty =
+        typeof CSS !== 'undefined' && typeof CSS.registerProperty === 'function';
+
+      rootEl.style.setProperty('--ink-x', `${x}px`);
+      rootEl.style.setProperty('--ink-y', `${y}px`);
+      rootEl.style.setProperty('--ink-end', `${Math.ceil(maxRadius + 260)}px`);
+
+      if (supportsProperty) {
+        rootEl.classList.add('ink-vt-mask');
+      }
+
+      const transition = document.startViewTransition(() => {
+        applyTheme(nextTheme);
+      });
+      activeThemeTransition = transition;
+
+      if (!supportsProperty) {
+        transition.ready
+          .then(() => {
+            rootEl.animate(
+              {
+                clipPath: [
+                  `circle(0px at ${x}px ${y}px)`,
+                  `circle(${Math.ceil(maxRadius)}px at ${x}px ${y}px)`,
+                ],
+              },
+              {
+                duration: 720,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                pseudoElement: '::view-transition-new(root)',
+              }
+            );
+          })
+          .catch(() => {});
+      }
+
+      transition.finished
+        .catch(() => {})
+        .finally(() => {
+          if (seq === transitionSeq) {
+            rootEl.classList.remove('ink-vt-mask');
+            activeThemeTransition = null;
+          }
+        });
+      return;
+    }
+
+    // Fallback for browsers without View Transitions API
+    rootEl.classList.add('theme-fallback-transition');
+    applyTheme(nextTheme);
+    spawnFallbackInkWave(x, y, maxRadius, nextTheme === 'dark');
+    window.setTimeout(() => {
+      rootEl.classList.remove('theme-fallback-transition');
+    }, 540);
+  }
+
+  // Sync button UI with initial theme (already applied by head script)
+  applyTheme(getCurrentTheme());
+
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', toggleThemeWithInkDrop);
+  }
+
+  // Follow OS theme changes if user hasn't explicitly chosen one
+  if (window.matchMedia) {
+    const colorSchemeMq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSchemeChange = (e) => {
+      try {
+        if (!localStorage.getItem(THEME_KEY)) {
+          applyTheme(e.matches ? 'dark' : 'light');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    if (typeof colorSchemeMq.addEventListener === 'function') {
+      colorSchemeMq.addEventListener('change', onSchemeChange);
+    }
+  }
+
+  // =========================================================================
   // 1. Page UI: Install Pivot Tabs, Copy Buttons, Latest Release Badge
   // =========================================================================
   const pivotTabs = document.querySelectorAll('.pivot-tab');
@@ -21,11 +205,6 @@
   pivotTabs.forEach((btn) => {
     btn.addEventListener('click', () => activateInstallTab(btn.dataset.tab));
   });
-
-  // Auto-select Windows tab if visitor is on Windows
-  if (/Windows/i.test(navigator.userAgent || '')) {
-    activateInstallTab('windows');
-  }
 
   document.querySelectorAll('.copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {

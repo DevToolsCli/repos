@@ -5,10 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>repos — CLI multi-repositorio, ramas, PRs y focus</title>
   <meta name="description" content="CLI autocontenida para flujos multi-repositorio, ramas, commits, Pull Requests y enfoque de carpetas. TUI compacta en Ink + soporte 100% sin TTY para Linux y Windows." />
-  <meta name="theme-color" content="#11161d" />
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color" />
   <link rel="icon" href="./favicon.ico" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('repos_docs_theme_v1');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#1b1a19' : '#ffffff');
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -21,9 +33,9 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <circle cx="6.5" cy="5.5" r="2.3" stroke="currentColor" stroke-width="2" />
               <circle cx="6.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" />
-              <circle cx="17.5" cy="10.5" r="2.3" stroke="#0067b8" stroke-width="2" />
+              <circle cx="17.5" cy="10.5" r="2.3" stroke="var(--accent)" stroke-width="2" />
               <path d="M6.5 7.8V16.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-              <path d="M6.5 14.5C6.5 11.7 9.6 10.5 15.2 10.5" stroke="#0067b8" stroke-width="2" stroke-linecap="round" />
+              <path d="M6.5 14.5C6.5 11.7 9.6 10.5 15.2 10.5" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" />
             </svg>
           </span>
           <span class="brand-name">repos</span>
@@ -40,6 +52,25 @@
           <span class="release-dot"></span>
           <span id="latest-tag-badge">Última release</span>
         </a>
+        <button
+          type="button"
+          id="theme-toggle"
+          class="btn btn-subtle btn-sm theme-toggle"
+          aria-label="Cambiar a modo oscuro"
+          aria-pressed="false"
+          title="Cambiar tema (claro / oscuro)"
+        >
+          <span class="theme-icon" aria-hidden="true">
+            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+            </svg>
+          </span>
+          <span class="theme-toggle-label" id="theme-toggle-label">Oscuro</span>
+        </button>
         <a class="btn btn-subtle btn-sm" href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener">
           GitHub
         </a>
@@ -52,7 +83,7 @@
     <section class="hero">
       <div class="container hero-inner">
         <div class="hero-copy">
-          <p class="eyebrow">DevToolsCli · Binario único para Linux y Windows</p>
+          <p class="eyebrow">DevToolsCli · npm y binarios para Linux y Windows</p>
           <h1>Gestiona múltiples repositorios, ramas y PRs desde una sola terminal.</h1>
           <p class="hero-lead">
             CLI autocontenida construida con TypeScript, Ink y Bun. Combina una TUI compacta diseñada para terminales integradas con automatización completa sin TTY (<code>--json</code>).
@@ -65,7 +96,7 @@
         <div class="hero-meta">
           <div class="meta-item">
             <span class="meta-label">Plataformas</span>
-            <span class="meta-value">Linux / WSL · Windows x64</span>
+            <span class="meta-value">Linux / WSL · macOS · Windows</span>
           </div>
           <div class="meta-item">
             <span class="meta-label">Requisitos</span>
@@ -89,20 +120,70 @@
         <div class="section-head">
           <h2>Instalación</h2>
           <p>
-            Los scripts de instalación apuntan siempre a la <strong>última release</strong> publicada en GitHub, instalan a nivel de usuario sin permisos de administrador y <strong>actualizan automáticamente</strong> si <code>repos</code> ya estaba instalado.
+            Instala <code>repos</code> de forma recomendada vía <strong>npm</strong> en Linux, macOS o Windows, o usa los scripts de binario único que apuntan a la <strong>última release</strong> de GitHub sin permisos de administrador.
           </p>
         </div>
 
         <div class="install-card">
           <div class="pivot-tabs" role="tablist" aria-label="Métodos de instalación">
-            <button class="pivot-tab active" role="tab" aria-selected="true" data-tab="linux">Linux / WSL</button>
+            <button class="pivot-tab active" role="tab" aria-selected="true" data-tab="npm">npm</button>
+            <button class="pivot-tab" role="tab" aria-selected="false" data-tab="linux">Linux / WSL</button>
             <button class="pivot-tab" role="tab" aria-selected="false" data-tab="windows">Windows</button>
             <button class="pivot-tab" role="tab" aria-selected="false" data-tab="manual">Descarga manual</button>
             <button class="pivot-tab" role="tab" aria-selected="false" data-tab="source">Código fuente</button>
           </div>
 
+          <!-- Tab: npm (Principal) -->
+          <div class="tab-panel active" id="panel-npm" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label">
+                <span>Instalar globalmente con <code>npm</code> (recomendado)</span>
+                <a class="script-link" href="https://www.npmjs.com/package/@devtoolscli/repos" target="_blank" rel="noopener">Ver en npm ↗</a>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-npm-main">npm install -g @devtoolscli/repos</code></pre>
+                <button class="copy-btn" data-copy="cmd-npm-main">Copiar</button>
+              </div>
+            </div>
+
+            <div class="install-step">
+              <div class="step-label">
+                <span>Probar sin instalar (<code>npx</code>) o actualizar a la última versión</span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-npm-extra"># Ejecutar sin instalar globalmente
+npx @devtoolscli/repos --version
+
+# Actualizar instalación global
+npm install -g @devtoolscli/repos@latest</code></pre>
+                <button class="copy-btn" data-copy="cmd-npm-extra">Copiar</button>
+              </div>
+            </div>
+
+            <div class="install-step">
+              <div class="step-label">
+                <span>Opcional: integración de shell (para que <code>repos focus</code> / <code>into</code> / <code>unfocus</code> cambien de carpeta)</span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-npm-hook"># Bash (~/.bashrc) / Zsh (~/.zshrc)
+eval "$(repos shell-init bash)"
+
+# PowerShell ($PROFILE)
+Invoke-Expression (repos shell-init powershell)</code></pre>
+                <button class="copy-btn" data-copy="cmd-npm-hook">Copiar</button>
+              </div>
+            </div>
+
+            <div class="info-bar">
+              <span class="info-icon" aria-hidden="true">i</span>
+              <div>
+                <strong>Multiplataforma con Node.js ≥ 18:</strong> registra directamente el comando global <code>repos</code> en Linux, macOS y Windows (también funciona con <code>pnpm add -g @devtoolscli/repos</code> o <code>bun add -g @devtoolscli/repos</code>). Si no tienes Node.js, usa los binarios nativos en las pestañas <strong>Linux / WSL</strong> o <strong>Windows</strong>.
+              </div>
+            </div>
+          </div>
+
           <!-- Tab: Linux / WSL -->
-          <div class="tab-panel active" id="panel-linux" role="tabpanel">
+          <div class="tab-panel" id="panel-linux" role="tabpanel">
             <div class="install-step">
               <div class="step-label">
                 <span>Instalar o actualizar con <code>curl</code></span>
@@ -724,6 +805,7 @@ repos init auto · repos init auto-repo · repos docs</code></pre>
         <strong>repos</strong> · DevToolsCli · TypeScript + React (Ink) + Bun
       </div>
       <div class="footer-links">
+        <a href="https://www.npmjs.com/package/@devtoolscli/repos" target="_blank" rel="noopener">npm</a>
         <a href="./install.sh">install.sh</a>
         <a href="./install.ps1">install.ps1</a>
         <a href="https://github.com/DevToolsCli/repos/blob/main/CLI_CONFIG_GUIDE.md" target="_blank" rel="noopener">Guía de configuración</a>

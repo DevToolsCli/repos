@@ -1,17 +1,40 @@
 /* Minimalist Microsoft Fluent 2 / Learn aesthetic + embedded dark VS Code simulator */
+@property --ink-r {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --ink-soft {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 :root {
   --bg: #ffffff;
+  --card-bg: #ffffff;
   --surface: #f5f5f5;
   --surface-alt: #fafafa;
+  --surface-hover: #f0f0f0;
+  --topbar-bg: rgba(255, 255, 255, 0.94);
   --border: #e0e0e0;
   --border-subtle: #ebebeb;
+  --border-strong: #c8c8c8;
+  --border-hover: #9e9e9e;
   --text: #1b1b1b;
   --text-secondary: #525252;
   --text-muted: #6e6e6e;
+  --code-bg: #f0f0f0;
   --accent: #0067b8;
   --accent-hover: #005a9e;
   --accent-tint: #eff6fc;
   --accent-border: #b4d6fa;
+  --accent-fg: #ffffff;
+  --success-fg: #0e700e;
+  --success-bg: #eff8ef;
+  --success-border: #b7dfb7;
+  --release-dot: #107c10;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -20,7 +43,12 @@
   --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, sans-serif;
   --font-mono: "Cascadia Code", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Noto Sans Symbols 2", monospace;
 
-  /* Embedded IDE dark theme (VS Code Dark+) */
+  /* Ink-drop theme transition coordinates (updated dynamically on click) */
+  --ink-x: 50vw;
+  --ink-y: 28px;
+  --ink-end: 150vmax;
+
+  /* Embedded IDE dark theme (VS Code Dark+, always dark) */
   --ide-bg: #1e1e1e;
   --ide-chrome: #181818;
   --ide-sidebar: #181818;
@@ -30,6 +58,140 @@
   --ide-text: #d4d4d4;
   --ide-muted: #858585;
   --ide-blue: #007acc;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #1b1a19;
+  --card-bg: #242424;
+  --surface: #201f1e;
+  --surface-alt: #292827;
+  --surface-hover: #323130;
+  --topbar-bg: rgba(27, 26, 25, 0.92);
+  --border: #3d3c3b;
+  --border-subtle: #323130;
+  --border-strong: #525150;
+  --border-hover: #6e6d6c;
+  --text: #f3f2f1;
+  --text-secondary: #c8c6c4;
+  --text-muted: #a19f9d;
+  --code-bg: #2d2c2b;
+  --accent: #479ef5;
+  --accent-hover: #62abf5;
+  --accent-tint: #112438;
+  --accent-border: #1d446b;
+  --accent-fg: #111111;
+  --success-fg: #54b054;
+  --success-bg: #122612;
+  --success-border: #254f25;
+  --release-dot: #54b054;
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-ide: 0 14px 40px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.35);
+
+  color-scheme: dark;
+}
+
+/* Ink-drop View Transition: soft feathered radial diffusion like ink in water */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+html.ink-vt-mask::view-transition-new(root) {
+  -webkit-mask-image: radial-gradient(
+    circle at var(--ink-x) var(--ink-y),
+    #000 calc(var(--ink-r) - var(--ink-soft)),
+    rgba(0, 0, 0, 0.9) calc(var(--ink-r) - var(--ink-soft) * 0.62),
+    rgba(0, 0, 0, 0.45) calc(var(--ink-r) - var(--ink-soft) * 0.28),
+    transparent var(--ink-r)
+  );
+  mask-image: radial-gradient(
+    circle at var(--ink-x) var(--ink-y),
+    #000 calc(var(--ink-r) - var(--ink-soft)),
+    rgba(0, 0, 0, 0.9) calc(var(--ink-r) - var(--ink-soft) * 0.62),
+    rgba(0, 0, 0, 0.45) calc(var(--ink-r) - var(--ink-soft) * 0.28),
+    transparent var(--ink-r)
+  );
+  animation: inkWaterSpread 880ms cubic-bezier(0.32, 0.08, 0.24, 1) forwards;
+}
+
+@keyframes inkWaterSpread {
+  0% {
+    --ink-r: 0px;
+    --ink-soft: 16px;
+  }
+  30% {
+    --ink-soft: 150px;
+  }
+  70% {
+    --ink-soft: 240px;
+  }
+  100% {
+    --ink-r: var(--ink-end);
+    --ink-soft: 220px;
+  }
+}
+
+/* Subtle trailing ink-bloom wavefront overlay during theme change */
+.ink-wave-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  overflow: hidden;
+}
+
+.ink-wave-drop {
+  position: absolute;
+  left: var(--ink-x);
+  top: var(--ink-y);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  background: radial-gradient(
+    circle,
+    transparent 52%,
+    var(--ink-tint-ring) 72%,
+    var(--ink-tint-edge) 86%,
+    transparent 100%
+  );
+  filter: blur(10px);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* Graceful fallback for browsers without View Transitions API */
+html.theme-fallback-transition,
+html.theme-fallback-transition body,
+html.theme-fallback-transition .topbar,
+html.theme-fallback-transition .hero,
+html.theme-fallback-transition .section,
+html.theme-fallback-transition .section-surface,
+html.theme-fallback-transition .install-card,
+html.theme-fallback-transition .mode-card,
+html.theme-fallback-transition .doc-card,
+html.theme-fallback-transition .table-wrap,
+html.theme-fallback-transition .footer,
+html.theme-fallback-transition .hero-meta,
+html.theme-fallback-transition .meta-item,
+html.theme-fallback-transition .chip,
+html.theme-fallback-transition .btn,
+html.theme-fallback-transition code {
+  transition: background-color 480ms cubic-bezier(0.22, 1, 0.36, 1),
+              color 420ms ease,
+              border-color 420ms ease,
+              box-shadow 420ms ease;
 }
 
 * {
@@ -60,8 +222,8 @@ a:hover {
 code {
   font-family: var(--font-mono);
   font-size: 0.88em;
-  background: #f0f0f0;
-  color: #1b1b1b;
+  background: var(--code-bg);
+  color: var(--text);
   padding: 0.12em 0.36em;
   border-radius: 3px;
 }
@@ -82,7 +244,7 @@ code {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--topbar-bg);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   height: 54px;
@@ -178,7 +340,48 @@ code {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #107c10;
+  background: var(--release-dot);
+}
+
+/* Theme toggle button */
+.theme-toggle {
+  gap: 6px;
+  padding: 5px 10px;
+}
+
+.theme-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+}
+
+.theme-icon svg {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+
+.theme-icon .icon-sun {
+  opacity: 0;
+  transform: rotate(-75deg) scale(0.6);
+}
+
+.theme-icon .icon-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+:root[data-theme="dark"] .theme-icon .icon-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+:root[data-theme="dark"] .theme-icon .icon-moon {
+  opacity: 0;
+  transform: rotate(75deg) scale(0.6);
 }
 
 /* ---------- Buttons ---------- */
@@ -203,7 +406,7 @@ code {
 
 .btn-primary {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-fg);
 }
 
 .btn-primary:hover {
@@ -211,14 +414,14 @@ code {
 }
 
 .btn-secondary {
-  background: #ffffff;
+  background: var(--card-bg);
   color: var(--text);
-  border-color: #c8c8c8;
+  border-color: var(--border-strong);
 }
 
 .btn-secondary:hover {
-  background: var(--surface);
-  border-color: #9e9e9e;
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
 }
 
 .btn-subtle {
@@ -228,7 +431,7 @@ code {
 }
 
 .btn-subtle:hover {
-  background: var(--surface);
+  background: var(--surface-hover);
 }
 
 .btn-sm {
@@ -301,7 +504,7 @@ code {
   flex-direction: column;
   gap: 3px;
   padding: 8px 10px;
-  background: #ffffff;
+  background: var(--card-bg);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
 }
@@ -357,7 +560,7 @@ code {
 
 /* ---------- Installation Card & Fluent Pivot Tabs ---------- */
 .install-card {
-  background: #ffffff;
+  background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
@@ -493,7 +696,7 @@ code {
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-sm);
   font-size: 13.5px;
-  color: #1b1b1b;
+  color: var(--text);
 }
 
 .info-icon {
@@ -502,7 +705,7 @@ code {
   height: 20px;
   border-radius: 50%;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-fg);
   font-size: 12px;
   font-weight: 700;
   display: inline-flex;
@@ -569,7 +772,7 @@ code {
   padding: 5px 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--card-bg);
   color: var(--text);
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s, color 0.15s;
@@ -1394,7 +1597,7 @@ code {
 }
 
 .mode-card {
-  background: #ffffff;
+  background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 20px 22px;
@@ -1414,9 +1617,9 @@ code {
 }
 
 .mode-tag-alt {
-  color: #0e700e;
-  background: #eff8ef;
-  border-color: #b7dfb7;
+  color: var(--success-fg);
+  background: var(--success-bg);
+  border-color: var(--success-border);
 }
 
 .mode-card h3 {
@@ -1450,7 +1653,7 @@ code {
 }
 
 .doc-card {
-  background: #ffffff;
+  background: var(--card-bg);
   border: 1px solid var(--border);
   border-left: 3px solid transparent;
   border-radius: var(--radius-md);
@@ -1458,7 +1661,7 @@ code {
 }
 
 .doc-card:hover {
-  border-color: #c8c8c8;
+  border-color: var(--border-strong);
 }
 
 .doc-card[open] {
@@ -1573,7 +1776,7 @@ code {
 }
 
 .table-wrap {
-  background: #ffffff;
+  background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow-x: auto;
@@ -1608,7 +1811,7 @@ code {
 
 /* ---------- Footer ---------- */
 .footer {
-  background: #ffffff;
+  background: var(--bg);
   border-top: 1px solid var(--border);
   padding: 24px 0;
   font-size: 13px;
@@ -1667,7 +1870,8 @@ code {
 }
 
 @media (max-width: 720px) {
-  .nav-links {
+  .nav-links,
+  .theme-toggle-label {
     display: none;
   }
   .modes-grid,
