@@ -1,11 +1,41 @@
 {
-  "name": "repos",
+  "name": "@devtoolscli/repos",
   "version": "2.1.0",
   "description": "Multi-repo and branch/PR workflow CLI with compact Ink TUI and full non-TTY support",
+  "license": "MIT",
   "type": "module",
   "bin": {
-    "repos": "./dist/repos"
+    "repos": "./dist/npm/cli.mjs"
   },
+  "files": [
+    "dist/npm",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DevToolsCli/repos.git"
+  },
+  "homepage": "https://devtoolscli.github.io/repos/",
+  "bugs": {
+    "url": "https://github.com/DevToolsCli/repos/issues"
+  },
+  "keywords": [
+    "cli",
+    "git",
+    "multi-repo",
+    "monorepo",
+    "tui",
+    "ink",
+    "pull-request",
+    "workflow",
+    "devtools"
+  ],
   "scripts": {
     "dev": "bun run src/index.tsx",
     "typecheck": "tsc --noEmit",
@@ -13,6 +43,8 @@
     "build": "bun run scripts/build.ts",
     "build:linux": "bun run scripts/build.ts --target=linux",
     "build:windows": "bun run scripts/build.ts --target=windows",
+    "build:npm": "bun run scripts/build.ts --target=npm",
+    "prepublishOnly": "bun run typecheck && bun run build:npm",
     "install:bin": "bun run scripts/install.ts",
     "uninstall:bin": "bun run scripts/install.ts --uninstall"
   },
