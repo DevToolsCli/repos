@@ -12,6 +12,8 @@ Construida con **TypeScript + React (Ink) + Bun** · Binario único para **Linux
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-10b981?style=flat-square)](#instalación)
 [![Runtime](https://img.shields.io/badge/built%20with-Bun%20%2B%20Ink-f59e0b?style=flat-square)](#desarrollo-y-pruebas)
 
+Parte de [**DevToolsCli**](https://github.com/DevToolsCli) · [Documentación](https://devtoolscli.github.io/repos/) · [Catálogo de herramientas](https://devtoolscli.github.io/.github/)
+
 </div>
 
 ---
