@@ -16,6 +16,7 @@ INSTALL_DIR="${REPOS_INSTALL_DIR:-$HOME/.local/bin}"
 FORCE="${REPOS_FORCE:-0}"
 ADD_PATH=1
 SHELL_HOOK="${REPOS_SHELL_HOOK:-0}"
+INSTALL_VSCODE="${REPOS_NO_VSCODE:-0}"
 UNINSTALL=0
 
 usage() {
@@ -40,6 +41,7 @@ while [[ $# -gt 0 ]]; do
       INSTALL_DIR="$2"; shift 2 ;;
     --shell-hook) SHELL_HOOK=1; shift ;;
     --no-path) ADD_PATH=0; shift ;;
+    --no-vscode) INSTALL_VSCODE=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Opcion desconocida: $1" >&2; usage; exit 2 ;;
@@ -192,5 +194,37 @@ else
   echo "✓ repos v${FINAL_VER} instalado correctamente en ${BIN_DEST}"
 fi
 
+install_vscode_extension() {
+  if [[ "$INSTALL_VSCODE" == "1" || "$INSTALL_VSCODE" == "true" ]]; then
+    return 0
+  fi
+  local editors=()
+  for ed in code cursor windsurf antigravity codium; do
+    if command -v "$ed" >/dev/null 2>&1; then
+      editors+=("$ed")
+    fi
+  done
+  if [[ "${#editors[@]}" -eq 0 ]]; then
+    return 0
+  fi
+  local vsix_url
+  if [[ -n "$LATEST_TAG" ]]; then
+    vsix_url="https://github.com/${REPO_SLUG}/releases/download/${LATEST_TAG}/repos-vscode.vsix"
+  else
+    vsix_url="https://github.com/${REPO_SLUG}/releases/latest/download/repos-vscode.vsix"
+  fi
+  local tmp_vsix
+  tmp_vsix="$(mktemp "${TMPDIR:-/tmp}/repos-vscode.XXXXXX.vsix")"
+  if curl -fsSL "$vsix_url" -o "$tmp_vsix" 2>/dev/null && [[ -s "$tmp_vsix" ]] && head -c 2 "$tmp_vsix" | grep -q "PK"; then
+    for ed in "${editors[@]}"; do
+      if "$ed" --install-extension "$tmp_vsix" --force >/dev/null 2>&1; then
+        echo "✓ Extensión VS Code de repos instalada/actualizada en ${ed}"
+      fi
+    done
+  fi
+  rm -f "$tmp_vsix"
+}
+
 ensure_shell_setup
+install_vscode_extension
 echo "→ Listo. Prueba ejecutando: repos --version"

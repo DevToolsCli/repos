@@ -33,6 +33,12 @@ import {
 } from '../core/branch.ts';
 import { CONFIG_FILENAME, resolveWorkspaceContext } from '../core/config.ts';
 import {
+  CopyOperationMode,
+  executeCopyOrMove,
+  parseCopyCliArgs,
+  resolveCopyTargets,
+} from '../core/copy.ts';
+import {
   BranchConfigSnapshot,
   ConfigTargetRepo,
   listConfigurableRepos,
@@ -45,6 +51,11 @@ import { generateDocsGuide } from '../core/docs.ts';
 import { buildFixActionsForReport, diagnoseRepository } from '../core/doctor.ts';
 import { git, gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
 import { runNxRootInstallSync, triggerNxAutoInstall } from '../core/nx.ts';
+import {
+  readSelfUpdateState,
+  runSelfUpdate,
+  triggerSilentSelfUpdate,
+} from '../core/selfUpdate.ts';
 import {
   createPr,
   editPr,
@@ -88,6 +99,12 @@ import {
   syncBranchToTarget,
   ToSyncMode,
 } from '../core/to.ts';
+import {
+  deleteStaleBranches,
+  formatStaleBranchBadge,
+  scanStaleBranchesAcrossWorkspaceAsync,
+  scanStaleBranchesInRepoAsync,
+} from '../core/staleBranches.ts';
 import {
   applyIgnore,
   ensureInitializedState,
@@ -160,10 +177,14 @@ export function buildProgram(): Command {
     .option('--skip-setup', 'Omitir la verificacion inicial de requisitos (git, gh, identidad)')
     .showHelpAfterError('(usa "repos help" para ver los comandos disponibles)');
 
-  // ---------- First-run environment prerequisites check (git, gh, gh auth, git identity) ----------
+  // ---------- First-run environment prerequisites check & discreet background auto-update ----------
   program.hook('preAction', async (_thisCmd, actionCmd) => {
     const name = actionCmd.name();
-    if (name === 'help' || name === 'setup' || name === 'shell-init' || name === '__nx-sync') return;
+    if (name === '__nx-sync' || name === '__self-update' || name === 'shell-init') return;
+    if (name !== 'help' && name !== 'upgrade') {
+      triggerSilentSelfUpdate();
+    }
+    if (name === 'help' || name === 'setup' || name === 'upgrade') return;
     const g = program.opts<{ skipSetup?: boolean }>();
     if (g.skipSetup || process.env.REPOS_SKIP_SETUP === '1' || process.env.REPOS_SKIP_SETUP === 'true') return;
     if (isSetupCompleted()) return;
@@ -1372,6 +1393,101 @@ export function buildProgram(): Command {
   registerPrInbox(prCmd, 'Bandeja de PRs asignados: abrir, integrar (squash), devolver o rechazar');
   registerPrReturned(prCmd, 'Listar y retomar tus PRs devueltos o cerrados');
 
+  prCmd
+    .command('br')
+    .aliases(['branches', 'prune'])
+    .description('Limpiar ramas locales sin remoto ligadas a PRs cerrados/merged o sin PR')
+    .option('--all-repos', 'Escanear todos los repos descargados del workspace')
+    .option('--pr-only', 'Mostrar/limpiar solo ramas ligadas a PR cerrado o merged')
+    .option('--without-pr', 'Mostrar/limpiar solo ramas locales sin PR y sin remoto')
+    .option('--include-no-pr', 'Al borrar con -y sin TTY, incluir tambien ramas sin PR y sin remoto')
+    .option('--list', 'Solo listar las ramas candidatas sin borrar')
+    .option('--no-fetch', 'No ejecutar git fetch --prune antes de escanear')
+    .option('--no-network', 'Usar solo refs locales y cache local de PRs (sin red)')
+    .option('-y, --yes', 'Borrar sin pedir confirmacion (por defecto solo PR cerrados/merged salvo --include-no-pr)')
+    .action(async (cmdOpts) => {
+      const rt = getRuntime(program);
+      const yes = rt.yes || Boolean(cmdOpts.yes);
+      const ctx = getCtx(rt);
+      const tty = isTtyAvailable(rt) && !rt.json;
+      const allRepos = Boolean(cmdOpts.allRepos) || !ctx.repoDir;
+      const prOnly = Boolean(cmdOpts.prOnly);
+      const withoutPr = Boolean(cmdOpts.withoutPr);
+      const includeNoPr = !prOnly;
+      const noFetch = cmdOpts.fetch === false;
+      const noNetwork = cmdOpts.network === false;
+
+      if (tty && !yes && !cmdOpts.list) {
+        const ui = await loadUi();
+        await ui.runStaleBranchesCleanup(ctx, {
+          repoDir: allRepos ? undefined : ctx.repoDir || undefined,
+          repoName: allRepos ? undefined : ctx.repoName || undefined,
+          allRepos,
+          initialFilter: prOnly ? 'pr' : withoutPr ? 'no-pr' : 'all',
+          includeNoPr,
+          noFetch,
+          noNetwork,
+        });
+        return;
+      }
+
+      const rawCandidates =
+        !allRepos && ctx.repoDir && ctx.repoName
+          ? await scanStaleBranchesInRepoAsync(ctx, ctx.repoDir, ctx.repoName, {
+              fetchPrune: !noFetch,
+              includeNoPr,
+              noNetwork,
+            })
+          : await scanStaleBranchesAcrossWorkspaceAsync(ctx, {
+              allRepos: true,
+              fetchPrune: !noFetch,
+              includeNoPr,
+              noNetwork,
+            });
+
+      const candidates = withoutPr
+        ? rawCandidates.filter((c) => c.kind === 'no-pr')
+        : prOnly
+          ? rawCandidates.filter((c) => c.kind !== 'no-pr')
+          : rawCandidates;
+
+      if (!yes || cmdOpts.list) {
+        const lines = candidates.length
+          ? candidates.map((c) => {
+              const label = allRepos ? `${c.repoName}/${c.branch}` : c.branch;
+              return `  ${fmt.cyan(label.padEnd(28))} ${formatStaleBranchBadge(c)}`;
+            })
+          : ['No hay ramas locales sin remoto para limpiar.'];
+        emitOutput(rt, { candidates, deleted: [] }, lines.join('\n'));
+        return;
+      }
+
+      const targets =
+        withoutPr || cmdOpts.includeNoPr
+          ? candidates
+          : candidates.filter((c) => c.kind !== 'no-pr');
+
+      if (!targets.length) {
+        emitOutput(
+          rt,
+          { candidates, deleted: [] },
+          candidates.length
+            ? `Se encontraron ${candidates.length} rama(s) sin PR/sin remoto. Pasa --include-no-pr o --without-pr junto con -y para borrarlas.`
+            : 'No hay ramas locales sin remoto para limpiar.'
+        );
+        return;
+      }
+
+      const deleted = deleteStaleBranches(ctx, targets);
+      const lines = deleted.map((r) => {
+        const label = allRepos ? `${r.repoName}/${r.branch}` : r.branch;
+        return r.ok
+          ? `${fmt.green('✓')} ${label}${r.switchedTo ? ` (cambio a ${r.switchedTo})` : ''}`
+          : `${fmt.red('✖')} ${label}: ${r.error}`;
+      });
+      emitOutput(rt, { candidates, deleted }, lines.join('\n'));
+    });
+
   // ---------- Direct top-level PR shortcuts: repos review / repos inbox / repos returned ----------
   registerPrReview(program, 'Atajo de "repos pr review": ejecutar commands_up y asignar reviewer/assignee');
   registerPrInbox(program, 'Atajo de "repos pr inbox": bandeja de PRs asignados (merge, devolver o rechazar)');
@@ -2145,11 +2261,170 @@ export function buildProgram(): Command {
       emitOutput(rt, { file: res.file }, fmt.green(`✓ Documentacion generada en: ${res.file}`));
     });
 
+  // ---------- repos copy [<origen> to <destino>] ----------
+  program
+    .command('copy [args...]')
+    .alias('cp')
+    .description('Copiar o mover archivos/carpetas a otra rama o repositorio con explorador de 2 paneles')
+    .option('--move', 'Mover (elimina el origen tras confirmar y sincronizar en destino)')
+    .option('--branch <branch>', 'Rama base destino en el repositorio destino')
+    .option('--new-branch <name>', 'Crear una rama adicional en el repositorio destino')
+    .option('--direct', 'Aplicar directamente en la rama destino sin crear rama adicional')
+    .option('-m, --message <msg>', 'Mensaje de commit personalizado')
+    .option('--no-push', 'Crear el commit local sin hacer push al remoto')
+    .option('-y, --yes', 'Ejecutar directamente sin abrir el explorador interactivo')
+    .action(async (rawArgs: string[], cmdOpts) => {
+      const rt = getRuntime(program);
+      const yes = rt.yes || Boolean(cmdOpts.yes);
+      const ctx = getCtx(rt);
+      const tty = isTtyAvailable(rt) && !rt.json;
+      const cwd = process.cwd();
+
+      const { originArg, destArg } = parseCopyCliArgs(rawArgs || []);
+      const resolved = resolveCopyTargets(ctx, cwd, originArg, destArg);
+      if (cmdOpts.branch) {
+        resolved.destBranch = String(cmdOpts.branch).trim();
+      }
+      const mode: CopyOperationMode = cmdOpts.move ? 'move' : 'copy';
+
+      if (tty && !yes) {
+        const ui = await loadUi();
+        await ui.runCopyExplorer(ctx, {
+          cwd,
+          initial: resolved,
+          initialMode: mode,
+          initialNewBranch: cmdOpts.newBranch ? String(cmdOpts.newBranch).trim() : undefined,
+          initialCommitMessage: cmdOpts.message ? String(cmdOpts.message) : undefined,
+          noPush: cmdOpts.push === false,
+        });
+        return;
+      }
+
+      if (!resolved.preselectedPaths.length) {
+        throw new ReposError(
+          'Sin TTY indica el origen y destino: repos copy <origen> to <repo[:rama[/carpeta]]> [--new-branch <rama> | --direct] -y',
+          EXIT_USAGE,
+          'MISSING_ORIGIN'
+        );
+      }
+      if (!resolved.destRepo) {
+        throw new ReposError(
+          'No se pudo resolver el repositorio destino. Usa formato "<repo>", "<repo>:<rama>" o "<repo>:<rama>/<carpeta>".',
+          EXIT_USAGE,
+          'MISSING_DESTINATION'
+        );
+      }
+      const baseBranch = resolved.destBranch || resolved.destRepo.currentBranch || 'main';
+      const createNewBranch = Boolean(cmdOpts.newBranch) && !cmdOpts.direct;
+
+      const res = executeCopyOrMove(ctx, {
+        sourcePaths: resolved.preselectedPaths,
+        sourceBaseDir: resolved.originDir,
+        sourceRepoDir: ctx.repoDir,
+        sourceRepoName: ctx.repoName,
+        destRepoDir: resolved.destRepo.dir,
+        destRepoName: resolved.destRepo.name,
+        destBaseBranch: baseBranch,
+        createNewBranch,
+        newBranchName: createNewBranch ? String(cmdOpts.newBranch).trim() : undefined,
+        destSubfolder: resolved.destSubfolder || '',
+        mode,
+        commitMessage: cmdOpts.message ? String(cmdOpts.message) : undefined,
+        push: cmdOpts.push !== false,
+        nonInteractive: true,
+      });
+
+      const verb = res.mode === 'move' ? 'movido(s)' : 'copiado(s)';
+      const lines = [
+        fmt.green(
+          `✓ ${res.copiedFiles.length} archivo(s) ${verb} → ${res.destRepoName}:${res.targetBranch}${res.destSubfolder ? `/${res.destSubfolder}` : ''}`
+        ),
+        `  Commit: ${res.commitSha.slice(0, 8)} · ${res.commitMessage}`,
+        res.pushed
+          ? fmt.green(`  Remoto: sincronizado con origin/${res.targetBranch}`)
+          : res.pushWarning
+            ? fmt.yellow(`  Remoto: ${res.pushWarning}`)
+            : fmt.dim('  Remoto: sin push'),
+      ];
+      emitOutput(rt, res, lines.join('\n'));
+    });
+
+  // ---------- repos upgrade (self-update) ----------
+  program
+    .command('upgrade')
+    .alias('self-update')
+    .description('Comprobar y actualizar el binario/paquete de repos a la ultima version')
+    .option('--check', 'Solo comprobar si hay una version mas reciente sin instalar')
+    .option('-f, --force', 'Reinstalar incluso si ya estas en la ultima version')
+    .action(async (opts: { check?: boolean; force?: boolean }) => {
+      const rt = getRuntime(program);
+      const res = await runSelfUpdate({
+        checkOnly: Boolean(opts.check),
+        force: Boolean(opts.force),
+        silent: false,
+      });
+      const state = readSelfUpdateState();
+      if (res.error) {
+        throw new ReposError(res.error, EXIT_ERROR, 'SELF_UPDATE_FAILED', res);
+      }
+      if (res.skippedReason === 'dev-checkout') {
+        emitOutput(
+          rt,
+          { ...res, lastCheckedAt: state?.lastCheckedAt || null },
+          fmt.yellow(
+            `ℹ repos v${res.currentVersion} corre desde codigo fuente local (${res.targetPath}); auto-actualizacion omitida.`
+          )
+        );
+        return;
+      }
+      if (res.skippedReason) {
+        emitOutput(
+          rt,
+          { ...res, lastCheckedAt: state?.lastCheckedAt || null },
+          fmt.yellow(`ℹ Actualizacion omitida (${res.skippedReason}).`)
+        );
+        return;
+      }
+      if (opts.check) {
+        const line = res.upToDate
+          ? fmt.green(`✓ repos v${res.currentVersion} esta actualizado (ultima: v${res.latestVersion}).`)
+          : fmt.cyan(
+              `↑ Nueva version disponible: v${res.currentVersion} → v${res.latestVersion} (ejecuta "repos upgrade").`
+            );
+        emitOutput(rt, { ...res, lastCheckedAt: state?.lastCheckedAt || null }, line);
+        return;
+      }
+      if (res.upToDate) {
+        emitOutput(
+          rt,
+          res,
+          fmt.green(`✓ repos v${res.currentVersion} ya esta en la ultima version.`)
+        );
+        return;
+      }
+      emitOutput(
+        rt,
+        res,
+        fmt.green(`✓ repos actualizado (v${res.currentVersion} → v${res.latestVersion}) [${res.mode}].`)
+      );
+    });
+
   // ---------- internal silent Nx root auto-install worker (hidden) ----------
   program
     .command('__nx-sync <repoDir>', { hidden: true })
     .action((repoDir: string) => {
       runNxRootInstallSync(repoDir);
+    });
+
+  // ---------- internal discreet self-update worker (hidden) ----------
+  program
+    .command('__self-update', { hidden: true })
+    .action(async () => {
+      try {
+        await runSelfUpdate({ silent: true });
+      } catch {
+        /* discreet worker: never print errors */
+      }
     });
 
   return program;

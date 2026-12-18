@@ -13,6 +13,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 BIN_SRC="$PROJECT_DIR/dist/repos"
+VSIX_SRC="$PROJECT_DIR/dist/repos-vscode.vsix"
 INSTALL_DIR="${REPOS_INSTALL_DIR:-$HOME/.local/bin}"
 BIN_DEST="$INSTALL_DIR/repos"
 
@@ -21,6 +22,7 @@ NO_BUILD=0
 USE_LINK=0
 ADD_PATH=0
 SHELL_HOOK=0
+NO_VSCODE="${REPOS_NO_VSCODE:-0}"
 CLEAN_LEGACY=0
 UNINSTALL=0
 
@@ -47,6 +49,7 @@ for arg in "$@"; do
     -l|--link) USE_LINK=1 ;;
     --shell-hook) SHELL_HOOK=1 ;;
     --add-path) ADD_PATH=1 ;;
+    --no-vscode) NO_VSCODE=1 ;;
     --clean-legacy) CLEAN_LEGACY=1 ;;
     --uninstall) UNINSTALL=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -81,6 +84,16 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     echo "ℹ No estaba instalado en $BIN_DEST"
   fi
   [[ "$CLEAN_LEGACY" -eq 1 ]] && clean_legacy_aliases
+
+if [[ "$NO_VSCODE" != "1" && "$NO_VSCODE" != "true" && -f "$VSIX_SRC" ]]; then
+  for ed in code cursor windsurf antigravity codium; do
+    if command -v "$ed" >/dev/null 2>&1; then
+      if "$ed" --install-extension "$VSIX_SRC" --force >/dev/null 2>&1; then
+        echo "✓ Extensión VS Code instalada/actualizada en $ed"
+      fi
+    fi
+  done
+fi
   exit 0
 fi
 
@@ -90,8 +103,8 @@ if [[ "$REBUILD" -eq 1 || ( ! -f "$BIN_SRC" && "$NO_BUILD" -eq 0 ) ]]; then
     echo "Error: no se encontró 'bun' en el PATH para compilar $BIN_SRC." >&2
     exit 1
   fi
-  echo "→ Compilando binario Linux (dist/repos)..."
-  (cd "$PROJECT_DIR" && bun run build:linux)
+  echo "→ Compilando binario Linux (dist/repos) y extensión VS Code (dist/repos-vscode.vsix)..."
+  (cd "$PROJECT_DIR" && bun run build:linux && bun run build:vscode)
 fi
 
 if [[ ! -f "$BIN_SRC" ]]; then
@@ -113,6 +126,16 @@ else
 fi
 
 [[ "$CLEAN_LEGACY" -eq 1 ]] && clean_legacy_aliases
+
+if [[ "$NO_VSCODE" != "1" && "$NO_VSCODE" != "true" && -f "$VSIX_SRC" ]]; then
+  for ed in code cursor windsurf antigravity codium; do
+    if command -v "$ed" >/dev/null 2>&1; then
+      if "$ed" --install-extension "$VSIX_SRC" --force >/dev/null 2>&1; then
+        echo "✓ Extensión VS Code instalada/actualizada en $ed"
+      fi
+    fi
+  done
+fi
 
 # Verificar PATH
 PATH_LINE="export PATH=\"$INSTALL_DIR:\$PATH\""

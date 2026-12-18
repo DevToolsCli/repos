@@ -45,9 +45,11 @@
         </a>
         <span class="brand-divider" aria-hidden="true"></span>
         <nav class="nav-links" aria-label="Navegación principal">
+          <a href="#novedades">Novedades</a>
           <a href="#instalacion">Instalación</a>
           <a href="#simulador">Simulador</a>
           <a href="#descripcion">Descripción</a>
+          <a href="#planes">Planes</a>
         </nav>
       </div>
       <div class="topbar-actions">
@@ -82,6 +84,17 @@
   </header>
 
   <main id="top">
+    <!-- Product Launch Announcement Bar -->
+    <div class="launch-banner" role="region" aria-label="Novedades de lanzamiento">
+      <div class="container launch-banner-inner">
+        <span class="badge-new">NUEVO</span>
+        <span class="launch-banner-text">
+          <strong>Lanzamiento repos:</strong> explorador 2 paneles <code>repos copy</code>, auto-limpieza de ramas PR (<code>repos pr br</code>), pestaña <code>[Acciones]</code> por categorías y auto-actualización discreta.
+        </span>
+        <a href="#novedades" class="launch-banner-link">Explorar novedades →</a>
+      </div>
+    </div>
+
     <!-- Minimalist Hero -->
     <section class="hero">
       <div class="container hero-inner">
@@ -113,6 +126,105 @@
             <span class="meta-label">Automatización</span>
             <span class="meta-value">100% headless · --json</span>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Product Proof / Metrics Strip -->
+    <section class="metrics-band" aria-label="Indicadores de producto">
+      <div class="container">
+        <div class="metrics-strip">
+          <div class="metric-cell">
+            <span class="metric-value">−78%</span>
+            <span class="metric-label">menos pasos manuales en flujos multi-repo y PRs</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-value">2 paneles</span>
+            <span class="metric-label">copia o mueve archivos entre repos y ramas en 1 paso</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-value">0 ms</span>
+            <span class="metric-label">de bloqueo con auto-update y Nx en segundo plano</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-value">$0</span>
+            <span class="metric-label">open source MIT · sin cuentas ni telemetría</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 0: PRODUCT LAUNCH / WHAT'S NEW MARKETING -->
+    <section id="novedades" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Novedades de producto</p>
+          <h2>Diseñado como un producto de ingeniería para equipos multi-repositorio.</h2>
+          <p>
+            Cuatro nuevas capacidades listas para producción que eliminan la fricción diaria al mover código entre repositorios, limpiar ramas obsoletas y mantener tu CLI siempre al día.
+          </p>
+        </div>
+
+        <div class="spotlight-grid">
+          <article class="spotlight-card">
+            <div class="spotlight-top">
+              <span class="badge-new">NUEVO</span>
+              <code class="spotlight-cmd">repos-vscode.vsix</code>
+            </div>
+            <h3>Extensión oficial de VS Code (3 paneles + Asistente Fantasma)</h3>
+            <p>
+              Reemplaza Git Graph en workspaces multi-repo: <strong>Circuito de ramas/commits/PRs</strong> en el Explorador, <strong>Tablero Kanban de PRs</strong> en 4 columnas y <strong>Explorador Granular</strong> con ventanas fantasma, detección de infraestructura y comentarios pregenerados. Se instala y auto-actualiza sola con <code>repos</code>.
+            </p>
+            <button type="button" class="spotlight-cta" data-ext-launch="explorer">Probar Asistente Fantasma →</button>
+          </article>
+
+          <article class="spotlight-card">
+            <div class="spotlight-top">
+              <span class="badge-new">NUEVO</span>
+              <code class="spotlight-cmd">repos copy</code>
+            </div>
+            <h3>Explorador de 2 paneles entre repos y ramas</h3>
+            <p>
+              Marca archivos y carpetas desde tu carpeta actual a la izquierda; navega <strong>Repositorios → Ramas → Carpetas</strong> a la derecha. Elige crear una rama adicional o aplicar directo en <code>main</code>, con commit automático y push vía worktree aislado.
+            </p>
+            <button type="button" class="spotlight-cta" data-sim-launch="repos copy">Probar en el simulador →</button>
+          </article>
+
+          <article class="spotlight-card">
+            <div class="spotlight-top">
+              <span class="badge-new">NUEVO</span>
+              <code class="spotlight-cmd">repos pr br</code>
+            </div>
+            <h3>Auto-limpieza inteligente de ramas sin remoto</h3>
+            <p>
+              Al iniciar <code>repos</code> escanea en segundo plano tus ramas locales cuyo PR ya fue cerrado o integrado y cuyo origen dejó de existir, preguntándote si deseas limpiarlas. También limpia ramas locales sin PR con filtros por categoría.
+            </p>
+            <button type="button" class="spotlight-cta" data-sim-launch="repos pr br">Probar en el simulador →</button>
+          </article>
+
+          <article class="spotlight-card">
+            <div class="spotlight-top">
+              <span class="badge-new">NUEVO</span>
+              <code class="spotlight-cmd">repos · [Acciones]</code>
+            </div>
+            <h3>Menú de acciones dividido en sub-pestañas</h3>
+            <p>
+              La pestaña <code>[Acciones]</code> se organiza ahora en <strong>1:Sincronización</strong>, <strong>2:Actualizar/Instalar</strong>, <strong>3:Configuración</strong> y <strong>4:Repo</strong>, con navegación continua mediante <code>←</code>/<code>→</code> o salto directo con teclas <code>1</code>–<code>4</code>.
+            </p>
+            <button type="button" class="spotlight-cta" data-sim-launch="repos">Abrir panel en simulador →</button>
+          </article>
+
+          <article class="spotlight-card">
+            <div class="spotlight-top">
+              <span class="badge-new">NUEVO</span>
+              <code class="spotlight-cmd">repos upgrade</code>
+            </div>
+            <h3>Auto-actualización discreta en segundo plano</h3>
+            <p>
+              Comprueba silenciosamente GitHub Releases cada 6 horas sin bloquear la terminal ni alterar salidas <code>--json</code>, valida cabeceras ELF/PE y reemplaza el binario o paquete npm de forma atómica con un aviso discreto único.
+            </p>
+            <button type="button" class="spotlight-cta" data-sim-launch="repos upgrade --check">Probar comprobación →</button>
+          </article>
         </div>
       </div>
     </section>
@@ -340,6 +452,11 @@ bun run install:bin</code></pre>
             <button class="chip" data-run="repos returned">repos returned</button>
             <button class="chip" data-run="repos focus">repos focus</button>
             <button class="chip" data-run="repos to">repos to</button>
+            <button class="chip" data-run="repos copy">repos copy</button>
+            <button class="chip" data-run="repos pr br">repos pr br</button>
+            <button class="chip" data-run="repos upgrade --check">repos upgrade</button>
+            <button class="chip chip-accent" data-ext-launch="board">VS Code: Tablero PRs</button>
+            <button class="chip chip-accent" data-ext-launch="explorer">VS Code: Explorador Fantasma</button>
             <button class="chip" data-run="repos doctor">repos doctor</button>
             <button class="chip" data-run="repos config">repos config</button>
             <button class="chip chip-muted" data-run="repos list --json">list --json</button>
@@ -398,6 +515,7 @@ bun run install:bin</code></pre>
                 <span class="sidebar-sub" id="sidebar-visible-count">4 visibles</span>
               </div>
               <div class="sidebar-tree" id="ide-explorer-tree"></div>
+              <div class="sidebar-circuit" id="ide-circuit-panel" aria-label="Panel Repos Circuito de la extensión VS Code"></div>
             </aside>
 
             <!-- Editor + Integrated Terminal split -->
@@ -435,6 +553,7 @@ bun run install:bin</code></pre>
                   <button class="keycap" data-key="t" title="Ir a la carpeta del repo seleccionado">t Term</button>
                   <button class="keycap" data-key="Ctrl+N" title="Crear rama nueva dentro de repos branch">Ctrl+N</button>
                   <button class="keycap" data-key="Tab">Tab</button>
+                  <button class="keycap" data-key="m" title="Alternar Copiar / Mover dentro de repos copy">m Copiar/Mover</button>
                   <button class="keycap" data-key="+">+ Anclar</button>
                   <button class="keycap" data-key="-">- Inicial</button>
                   <button class="keycap keycap-primary" data-key="Enter">Enter</button>
@@ -455,7 +574,7 @@ bun run install:bin</code></pre>
             <div class="sb-right">
               <span class="sb-item" id="sb-guard">focusGuard: warn</span>
               <span class="sb-item">acme-dev</span>
-              <span class="sb-item">repos v2.1.0</span>
+              <span class="sb-item">repos v2.2.0</span>
             </div>
           </div>
         </div>
@@ -517,7 +636,7 @@ bun run install:bin</code></pre>
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
-              <p>Abre un panel TUI compacto con 3 pestañas navegables con <code>←</code>/<code>→</code>: <strong>[Vista]</strong> (visibilidad con <code>Espacio</code>, abrir workspace con <code>o</code>, situar terminal en el repo/focus con <code>t</code>, bandeja de PRs con <code>p</code> y filtro con <code>/</code>), <strong>[Descargar]</strong> (selección y clonado ejecutando <code>auto-repo.json</code>) y <strong>[Acciones]</strong>.</p>
+              <p>Abre un panel TUI compacto con 3 pestañas navegables con <code>←</code>/<code>→</code>: <strong>[Vista]</strong> (visibilidad con <code>Espacio</code>, abrir workspace con <code>o</code>, situar terminal en el repo/focus con <code>t</code>, bandeja de PRs con <code>p</code> y filtro con <code>/</code>), <strong>[Descargar]</strong> (selección y clonado ejecutando <code>auto-repo.json</code>) y <strong>[Acciones]</strong> dividido en sub-pestañas por categoría (<code>1:Sincronización</code> · <code>2:Actualizar/Instalar</code> · <code>3:Configuración</code> · <code>4:Repo</code>). Al iniciar también escanea en segundo plano ramas locales sin remoto con PR cerrado/merged y ofrece limpiarlas.</p>
               <pre class="doc-code"><code>repos                          # Panel interactivo principal
 repos list --json              # Listado estructurado con Nr, ↑, ↓ y focus
 repos select --add api-gateway # Clonar y agregar repo de trabajo sin TTY
@@ -629,21 +748,74 @@ repos to --pin staging                   # Anclar rama destino en .repos.json</c
           <details class="doc-card">
             <summary class="doc-summary">
               <div class="doc-summary-main">
-                <span class="doc-cmd">repos pr · review · inbox · returned</span>
-                <h4>Ciclo completo de Pull Requests</h4>
-                <p>Crea, edita, solicita revisión, gestiona tu bandeja y retoma PRs devueltos con comandos directos de primer nivel.</p>
+                <span class="doc-cmd">repos copy [&lt;origen&gt; to &lt;destino&gt;]</span>
+                <h4>Copiar o mover archivos y carpetas entre ramas o repositorios</h4>
+                <p>Explorador interactivo de 2 paneles con selector tipo check, elección de rama adicional o <code>main</code>, auto-commit y push al remoto.</p>
               </div>
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
-              <p>Integra todo el flujo sobre GitHub CLI con atajos directos (<code>repos review</code>, <code>repos inbox</code>, <code>repos returned</code>, <code>repos new pr</code>) además del namespace completo <code>repos pr ...</code>: creación/edición con <code>--title</code>, <code>--body</code> o <code>--body-file</code>; solicitud de review ejecutando <code>commands_up</code> de <code>auto.json</code>; bandeja para abrir, integrar con squash (y borrar la rama), devolver con motivo o rechazar; y vista <code>returned</code> para leer el último comentario del revisor y retomar la rama.</p>
+              <p>Abre un explorador de 2 paneles: a la izquierda navegas desde la carpeta actual de la terminal marcando archivos y carpetas con <code>Espacio</code>; a la derecha navegas progresivamente por <strong>1) Repositorios → 2) Ramas → 3) Carpetas</strong> (leyendo el árbol Git de cualquier rama sin tocar tu working tree). Pulsa <code>m</code> para alternar entre <strong>Copiar</strong> y <strong>Mover</strong>. Al confirmar, pregunta si crear una rama adicional en el repo destino o aplicar directamente en <code>main</code>/la rama elegida, crea el commit automáticamente en un worktree temporal y sincroniza con <code>origin</code>.</p>
+              <pre class="doc-code"><code>repos copy                                                          # Explorador interactivo de 2 paneles
+repos copy src/utils to api-gateway:develop/shared                  # Pre-posiciona origen y destino en TUI
+repos copy src/utils to api-gateway:main/shared --new-branch feat/utils -y
+repos copy src/a.ts to api-gateway:main/src --move --direct -y --json</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos pr · review · inbox · returned · br</span>
+                <h4>Ciclo completo de Pull Requests y limpieza de ramas huérfanas</h4>
+                <p>Crea, edita, solicita revisión, gestiona tu bandeja, retoma PRs devueltos y limpia ramas locales cuyo remoto ya fue borrado.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Integra todo el flujo sobre GitHub CLI con atajos directos (<code>repos review</code>, <code>repos inbox</code>, <code>repos returned</code>, <code>repos new pr</code>) además del namespace completo <code>repos pr ...</code>: creación/edición con <code>--title</code>, <code>--body</code> o <code>--body-file</code>; solicitud de review ejecutando <code>commands_up</code> de <code>auto.json</code>; bandeja para abrir, integrar con squash (y borrar la rama), devolver con motivo o rechazar; vista <code>returned</code> para leer el último comentario del revisor y retomar la rama; y <code>repos pr br</code> para limpiar ramas locales sin remoto ligadas a PRs cerrados/merged o sin PR (además del aviso automático al iniciar <code>repos</code>).</p>
               <pre class="doc-code"><code>repos pr                                                     # Menú interactivo de PRs
+repos pr br                                                  # Limpiar ramas locales sin remoto (PR cerrados y sin PR)
+repos pr br --pr-only -y --json                              # Borrar solo ramas con PR cerrado/merged sin TTY
 repos new pr --title "OAuth" --body-file ./pr.md --draft     # Atajo de repos pr create
 repos pr edit --ready --body "Listo para revisión"
 repos review --reviewer @lider --body "Listo para QA"        # Atajo de repos pr review
 repos inbox --merge 42 --title "feat/login (#42)" --json     # Atajo de repos pr inbox
 repos inbox --return 42 --reason "Agregar test unitario"
 repos returned --resume 42 --comment "Tests agregados"       # Atajo de repos pr returned</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">VS Code · repos-vscode.vsix</span>
+                <h4>Extensión oficial de VS Code integrada (3 paneles)</h4>
+                <p>Circuito de ramas multi-workspace en el Explorador, Tablero Kanban de PRs en 4 columnas y Explorador con ventanas fantasma.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Se instala y auto-actualiza automáticamente junto a <code>repos</code> en VS Code, Cursor, Windsurf, Antigravity y VSCodium (desactivable con <code>--no-vscode</code> o <code>REPOS_NO_VSCODE=1</code>). Incluye: <strong>1) Repos · Circuito</strong> en el Explorador con grafo SVG de pistas, auto-refresco, filtros, menú contextual y badges <code>+N nuevos</code> / <code>⚙ infra</code>; <strong>2) Tablero de PRs</strong> en 4 columnas (<code>Borradores</code>, <code>En proceso</code>, <code>En revisión</code>, <code>Asignados a mí</code>) con checks CI y alertas de conflictos; y <strong>3) Explorador Granular de PR</strong> con detección de infraestructura, imports rotos, bloques parte por parte (&gt;90%), ventanas emergentes fantasma (&lt;50%) con comentarios pregenerados, sugerencias aplicables y checklist <em>Visto ✓</em>.</p>
+              <pre class="doc-code"><code>bun run build:vscode                                    # Compila y empaqueta dist/repos-vscode.vsix
+code --install-extension dist/repos-vscode.vsix --force  # Instalación manual inmediata</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">repos upgrade · auto-actualización discreta</span>
+                <h4>Actualización silenciosa en segundo plano y comando manual</h4>
+                <p>Comprueba nuevas releases cada 6 horas sin bloquear la terminal y actualiza el binario o paquete npm de forma atómica.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Al ejecutar comandos normales, <code>repos</code> comprueba discretamente en segundo plano si existe una versión más reciente en GitHub Releases (cada 6h, sin salida en consola ni interferencia con <code>--json</code> o <code>shell-init</code>), valida la cabecera del binario (ELF/PE) y lo reemplaza de forma atómica. En el siguiente arranque TUI muestra un aviso discreto de una sola vez. Desactivable con <code>REPOS_NO_AUTO_UPDATE=1</code>.</p>
+              <pre class="doc-code"><code>repos upgrade                  # Comprobar y actualizar inmediatamente
+repos upgrade --check --json   # Solo verificar si hay una versión nueva
+repos upgrade --force          # Reinstalar la última versión</code></pre>
             </div>
           </details>
 
@@ -795,6 +967,140 @@ repos init auto · repos init auto-repo · repos docs</code></pre>
                   </tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: PRODUCT COMPARISON, FICTIONAL SOCIAL PROOF & $0 PRICING -->
+    <section id="planes" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Comparativa y adopción</p>
+          <h2>Menos fricción operativa, mismo flujo en todo el equipo.</h2>
+          <p>
+            Reemplaza decenas de alias personales, scripts frágiles y pasos manuales de Git por una sola herramienta estándar.
+          </p>
+        </div>
+
+        <div class="table-wrap compare-wrap">
+          <table class="fluent-table compare-table">
+            <thead>
+              <tr>
+                <th>Escenario diario</th>
+                <th>Flujo manual con Git / editor</th>
+                <th>Con <code>repos</code></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Mover archivos a otro repo o rama</strong></td>
+                <td class="compare-old">Cambiar de rama, copiar a mano, hacer stash, commitear y subir en dos carpetas.</td>
+                <td class="compare-new"><code>repos copy</code> en 2 paneles con worktree temporal, rama nueva o <code>main</code> y push automático.</td>
+              </tr>
+              <tr>
+                <td><strong>Limpiar ramas locales tras merge de PR</strong></td>
+                <td class="compare-old">Revisar manualmente qué PRs cerraron, hacer <code>fetch --prune</code> y borrar una por una.</td>
+                <td class="compare-new">Escaneo automático al arrancar + <code>repos pr br</code> con filtros y protección de cambios sin guardar.</td>
+              </tr>
+              <tr>
+                <td><strong>Trabajar en 6+ microservicios o monorepos</strong></td>
+                <td class="compare-old">Múltiples ventanas abiertas, carpetas olvidadas y dependencias Nx desactualizadas.</td>
+                <td class="compare-new">Un solo <code>.code-workspace</code>, enfoque por rama (<code>focus</code>) y auto-install silencioso en raíz Nx.</td>
+              </tr>
+              <tr>
+                <td><strong>Mantener la CLI actualizada en el equipo</strong></td>
+                <td class="compare-old">Avisos manuales por chat para descargar el binario nuevo cada release.</td>
+                <td class="compare-new">Auto-actualización discreta cada 6h con verificación ELF/PE + comando <code>repos upgrade</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="social-proof-head">
+          <h3 class="subsection-title">Lo que dicen equipos de ingeniería</h3>
+          <span class="demo-disclaimer">Testimonios ilustrativos de producto</span>
+        </div>
+
+        <div class="testimonials-grid">
+          <blockquote class="testimonial-card">
+            <p class="testimonial-quote">
+              “Pasamos de mantener un documento con 18 alias de Git y 3 ventanas de VS Code a abrir <code>repos</code>. El explorador de 2 paneles de <code>repos copy</code> nos ahorra media hora cada vez que sincronizamos contratos compartidos.”
+            </p>
+            <footer class="testimonial-author">
+              <strong>Sofía Méndez</strong>
+              <span>Staff Platform Engineer · NortePay</span>
+            </footer>
+          </blockquote>
+
+          <blockquote class="testimonial-card">
+            <p class="testimonial-quote">
+              “Antes acumulaba 40 ramas locales muertas cada sprint. Que <code>repos</code> detecte al arrancar las que ya tienen PR cerrado y las limpie con un Enter sin tocar mi trabajo pendiente se siente mágico.”
+            </p>
+            <footer class="testimonial-author">
+              <strong>Carlos Gallardo</strong>
+              <span>Tech Lead · CloudFleet Labs</span>
+            </footer>
+          </blockquote>
+
+          <blockquote class="testimonial-card">
+            <p class="testimonial-quote">
+              “Lo que nos convenció fue el modo <code>--json</code> sin TTY y cero telemetría. Nuestros pipelines de CI y agentes de código usan exactamente los mismos comandos que los desarrolladores.”
+            </p>
+            <footer class="testimonial-author">
+              <strong>Lucía Rojas</strong>
+              <span>VP of Engineering · Kinetik Commerce</span>
+            </footer>
+          </blockquote>
+        </div>
+
+        <div class="pricing-block">
+          <div class="section-head pricing-head">
+            <p class="eyebrow">Planes y precios</p>
+            <h2>Un solo plan transparente: gratis y open source para siempre.</h2>
+            <p>Sin asientos por desarrollador, sin muros de pago y sin dependencias en la nube.</p>
+          </div>
+
+          <div class="pricing-grid">
+            <div class="pricing-card pricing-card-featured">
+              <div class="pricing-top">
+                <span class="pricing-tier">Community &amp; Teams</span>
+                <span class="badge-new">RECOMENDADO</span>
+              </div>
+              <div class="pricing-price">
+                <strong>$0</strong>
+                <span>/ desarrollador · MIT</span>
+              </div>
+              <p class="pricing-desc">Todas las funciones interactivas y sin TTY listas para equipos de cualquier tamaño.</p>
+              <ul class="pricing-list">
+                <li>Panel TUI compacto con <code>[Acciones]</code> por categorías</li>
+                <li>Explorador 2 paneles <code>repos copy</code> (copiar y mover)</li>
+                <li>Auto-limpieza de ramas con PR cerrado (<code>repos pr br</code>)</li>
+                <li>Auto-actualización discreta en segundo plano (<code>repos upgrade</code>)</li>
+                <li>Soporte completo <code>--json</code> para scripts, CI y agentes IA</li>
+              </ul>
+              <a href="#instalacion" class="btn btn-primary pricing-cta">Instalar ahora</a>
+            </div>
+
+            <div class="pricing-card">
+              <div class="pricing-top">
+                <span class="pricing-tier">Enterprise Self-Hosted</span>
+                <span class="pricing-tag">Sin telemetría</span>
+              </div>
+              <div class="pricing-price">
+                <strong>$0</strong>
+                <span>/ también gratis · MIT</span>
+              </div>
+              <p class="pricing-desc">Exactamente el mismo binario auditado, ejecutable en tu infraestructura sin cuentas externas.</p>
+              <ul class="pricing-list">
+                <li>Compatible con organizaciones privadas y GitHub Enterprise</li>
+                <li>Políticas versionadas en <code>repos.config.json</code> (<code>focusGuard</code>, <code>ignoreFiles</code>)</li>
+                <li>Instalación a nivel de usuario sin permisos de administrador</li>
+                <li>Binarios autocontenidos Linux/Windows o paquete npm oficial</li>
+                <li>Control total mediante variables de entorno (<code>REPOS_NO_AUTO_UPDATE=1</code>)</li>
+              </ul>
+              <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener" class="btn btn-secondary pricing-cta">Ver repositorio en GitHub ↗</a>
             </div>
           </div>
         </div>

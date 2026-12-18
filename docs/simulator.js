@@ -384,6 +384,11 @@
         { name: 'main', current: false, unpushed: 0, behind: 0, pr: null, remoteOnly: false, when: 'hace 3 días' },
         { name: 'feat/oauth-sso', current: false, unpushed: 0, behind: 0, pr: '#45(draft)', remoteOnly: true, when: 'hace 1 día' },
       ],
+      staleBranches: [
+        { repoName: 'frontend-web', branch: 'feat/old-checkout', kind: 'pr-merged', prNumber: 31, when: 'hace 3 días', checked: true },
+        { repoName: 'frontend-web', branch: 'fix/legacy-header', kind: 'pr-closed', prNumber: 28, when: 'hace 5 días', checked: true },
+        { repoName: 'frontend-web', branch: 'wip/experiment-local', kind: 'no-pr', prNumber: null, when: 'hace 1 semana', checked: false },
+      ],
       focusByBranch: { 'feat/search-filter': 'packages/catalog' },
       defaultFocusByBranch: { 'feat/search-filter': 'packages/catalog' },
       focusPins: ['packages/catalog', 'packages/shared'],
@@ -481,12 +486,21 @@
       },
       // Shell & TUI engine state
       shellLines: [
-        '<span class="t-dim">Simulador interactivo de repos v2.1.0 · Escribe un comando o usa los botones superiores.</span>',
+        '<span class="t-dim">Simulador interactivo de repos v2.2.0 · Escribe un comando o usa los botones superiores.</span>',
       ],
       inputBuf: '',
       cmdHistory: [],
       histIdx: -1,
       tui: null, // null = shell prompt mode; object = active Ink TUI view
+      ext: {
+        circuitFilter: 'all', // 'all' | 'new' | 'infra' | 'pr'
+        selectedPrNumber: 42,
+        fileIdx: 0,
+        cursorLine: 4,
+        viewed: [],
+        pending: [],
+        toast: '',
+      },
     };
   }
 
@@ -494,6 +508,7 @@
 
   // DOM references
   const explorerEl = document.getElementById('ide-explorer-tree');
+  const circuitPanelEl = document.getElementById('ide-circuit-panel');
   const visibleCountEl = document.getElementById('sidebar-visible-count');
   const tabsEl = document.getElementById('ide-editor-tabs');
   const breadcrumbEl = document.getElementById('ide-breadcrumb');
@@ -1133,14 +1148,29 @@
       });
     });
 
-    // Editor tabs
+    // Panel 1: Simulated VS Code Extension Circuit Graph inside Explorer Sidebar
+    renderVsCodeCircuitPanel();
+
+    // Editor tabs (normal code files + VS Code Extension tabs)
     const tabOrder = ['SearchBar.tsx', 'repos.config.json', '.repos.json', 'auto.json'];
-    tabsEl.innerHTML = tabOrder
-      .map((name) => {
-        const f = files[name];
-        return `<button class="editor-tab ${st.activeFile === name ? 'active' : ''}" data-tabfile="${esc(name)}">${esc(name)}${f.dirty ? '<span class="tab-dirty" title="Modificado"></span>' : ''}</button>`;
-      })
-      .join('');
+    const extTabs = [
+      { id: '__ext_board__', label: '⚡ Tablero PRs' },
+      { id: '__ext_explorer__', label: `🔍 PR #${st.ext.selectedPrNumber} · Fantasma` },
+    ];
+    tabsEl.innerHTML =
+      tabOrder
+        .map((name) => {
+          const f = files[name];
+          return `<button class="editor-tab ${st.activeFile === name ? 'active' : ''}" data-tabfile="${esc(name)}">${esc(name)}${f.dirty ? '<span class="tab-dirty" title="Modificado"></span>' : ''}</button>`;
+        })
+        .join('') +
+      extTabs
+        .map(
+          (et) =>
+            `<button class="editor-tab ${st.activeFile === et.id ? 'active' : ''}" data-tabfile="${et.id}">${esc(et.label)}</button>`
+        )
+        .join('');
+
     tabsEl.querySelectorAll('[data-tabfile]').forEach((el) => {
       el.addEventListener('click', () => {
         st.activeFile = el.dataset.tabfile;
@@ -1148,12 +1178,22 @@
       });
     });
 
-    const curFile = files[st.activeFile] || files['SearchBar.tsx'];
-    activeFileTitleEl.textContent = st.activeFile;
-    breadcrumbEl.textContent = curFile.path;
-    codeViewEl.innerHTML = curFile.lines
-      .map((ln, idx) => `<div class="code-line"><span class="code-ln">${idx + 1}</span><span>${ln || ' '}</span></div>`)
-      .join('');
+    if (st.activeFile === '__ext_board__') {
+      activeFileTitleEl.textContent = 'Repos · Tablero de PRs';
+      breadcrumbEl.textContent = 'Extensión VS Code › Tablero Kanban de Pull Requests (multi-workspace)';
+      renderVsCodePrBoardView();
+    } else if (st.activeFile === '__ext_explorer__') {
+      activeFileTitleEl.textContent = `PR #${st.ext.selectedPrNumber} · Explorador Inteligente`;
+      breadcrumbEl.textContent = `Extensión VS Code › PR #${st.ext.selectedPrNumber} › Asistente de cambios y ventanas fantasma`;
+      renderVsCodePrExplorerView();
+    } else {
+      const curFile = files[st.activeFile] || files['SearchBar.tsx'];
+      activeFileTitleEl.textContent = st.activeFile;
+      breadcrumbEl.textContent = curFile.path;
+      codeViewEl.innerHTML = curFile.lines
+        .map((ln, idx) => `<div class="code-line"><span class="code-ln">${idx + 1}</span><span>${ln || ' '}</span></div>`)
+        .join('');
+    }
 
     // Status bar & activity badges
     const branch = getCurrentBranch();
@@ -1173,6 +1213,480 @@
     actPrEl.textContent = totalPrs ? String(totalPrs) : '';
   }
 
+  // ---------- Simulated VS Code Extension (Panels 1, 2 & 3) ----------
+  const EXT_CIRCUIT_COMMITS = [
+    { sha: '9f4a21c', lane: 1, color: '#3fb950', head: true, subj: 'feat/agrega debounce en SearchBar', tag: '+2 nuevos', kind: 'new', pr: 42 },
+    { sha: '6b1e08d', lane: 1, color: '#3fb950', head: false, subj: 'chore/Dockerfile multi-stage', tag: '⚙ infra', kind: 'infra', pr: 42 },
+    { sha: '3d91c4a', lane: 0, color: '#479ef5', head: false, subj: 'Merge PR #39 · checkout totals', tag: '~3 mod', kind: 'mixed', pr: 39 },
+    { sha: '1c80b2e', lane: 2, color: '#a371f7', head: false, subj: 'fix/retry webhook backoff', tag: '+1 nuevo', kind: 'new', pr: 41 },
+    { sha: '0a72f11', lane: 0, color: '#479ef5', head: false, subj: 'chore/init workspace config', tag: '⚙ infra', kind: 'infra', pr: null },
+  ];
+
+  const EXT_SMART_FILES = [
+    {
+      path: 'packages/catalog/SearchBar.tsx',
+      name: 'SearchBar.tsx',
+      kind: 'ghost',
+      badge: '<50% FANTASMA',
+      badgeCls: 'c-tag-pr',
+      add: 4,
+      del: 2,
+      kindLabel: 'Modificación puntual (18% cambiado · asistente fantasma)',
+      infra: null,
+      brokenRefs: [],
+      sections: [],
+      lines: [
+        'import React, { useState } from "react";',
+        'import { useDebounce } from "./useDebounce";',
+        '',
+        'export function SearchBar({ onSearch }: Props) {',
+        '  const [q, setQ] = useState("");',
+        '  const debounced = useDebounce(q, 250);',
+        '  const safeQuery = debounced.trim();',
+        '  return (',
+        '    <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />',
+        '  );',
+        '}',
+      ],
+      hunks: [
+        {
+          anchor: 6,
+          changedLines: [6, 7],
+          summary: 'Reemplaza búsqueda directa por useDebounce(250ms) en SearchBar',
+          before: '  const safeQuery = q;\n  onSearch(safeQuery);',
+          after: '  const debounced = useDebounce(q, 250);\n  const safeQuery = debounced.trim();',
+          comments: [
+            { tag: '✓ Claro', text: 'En SearchBar.tsx:6: buen uso de debounce y trim para evitar consultas vacías.' },
+            { tag: '⚠ Caso borde', text: 'En SearchBar.tsx:6: confirmar que al limpiar el input se dispare onSearch("").' },
+            { tag: '💡 Refactor', text: 'En SearchBar.tsx:6: extraer 250 a una constante SEARCH_DEBOUNCE_MS.' },
+          ],
+        },
+        {
+          anchor: 9,
+          changedLines: [9],
+          summary: 'Agrega atributo de accesibilidad aria-label en <input>',
+          before: '    <input value={q} onChange={(e) => setQ(e.target.value)} />',
+          after: '    <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />',
+          comments: [
+            { tag: '✓ Bien', text: 'En SearchBar.tsx:9: mejora clara de accesibilidad.' },
+            { tag: '❓ Motivo', text: 'En SearchBar.tsx:9: ¿debería venir este texto desde i18n?' },
+          ],
+        },
+      ],
+    },
+    {
+      path: 'Dockerfile',
+      name: 'Dockerfile',
+      kind: 'added',
+      badge: 'NUEVO · ⚙ INFRA',
+      badgeCls: 'c-tag-infra',
+      add: 7,
+      del: 0,
+      kindLabel: 'Nuevo archivo · Infraestructura (Contenedores / Docker)',
+      infra: 'Contenedores / Docker — Imagen multi-stage de producción',
+      brokenRefs: [],
+      sections: [],
+      lines: [
+        'FROM oven/bun:1.2-alpine AS builder',
+        'WORKDIR /app',
+        'COPY package.json bun.lock ./',
+        'RUN bun install --frozen-lockfile',
+        'COPY . .',
+        'RUN bun run build',
+        'CMD ["./dist/server"]',
+      ],
+      hunks: [],
+      fileComments: [
+        { tag: '⚙ Revisar infra', text: 'Nuevo archivo de infraestructura Dockerfile: validar tamaño de imagen y usuario non-root en CI.' },
+        { tag: '✓ Aprobado', text: 'Dockerfile limpio usando --frozen-lockfile.' },
+      ],
+    },
+    {
+      path: 'packages/catalog/legacyFilter.ts',
+      name: 'legacyFilter.ts',
+      kind: 'deleted',
+      badge: 'ELIMINADO',
+      badgeCls: 'ext-ci-fail',
+      add: 0,
+      del: 4,
+      kindLabel: 'Archivo eliminado (-4 líneas)',
+      infra: null,
+      brokenRefs: ['packages/catalog/CatalogPage.tsx:12 — import { legacyFilter } from "./legacyFilter"'],
+      sections: [],
+      lines: [
+        'export function legacyFilter(items: string[], q: string) {',
+        '  return items.filter((i) => i.includes(q));',
+        '}',
+      ],
+      hunks: [],
+      fileComments: [
+        { tag: '⚠ Referencias', text: 'Se eliminó legacyFilter.ts pero CatalogPage.tsx:12 todavía parece importarlo.' },
+        { tag: '✓ Limpieza OK', text: 'Eliminación verificada.' },
+      ],
+    },
+    {
+      path: 'packages/catalog/useCatalogQuery.ts',
+      name: 'useCatalogQuery.ts',
+      kind: 'rewrite',
+      badge: '>90% REESCRITO',
+      badgeCls: 'c-tag-pr',
+      add: 10,
+      del: 10,
+      kindLabel: 'Reescritura mayoritaria (94% cambiado · vista parte por parte)',
+      infra: null,
+      brokenRefs: [],
+      sections: [
+        { title: 'Cabecera e imports', line: 1 },
+        { title: 'function fetchCatalog', line: 3 },
+        { title: 'function useCatalogQuery', line: 7 },
+      ],
+      lines: [
+        'import { useEffect, useState } from "react";',
+        '',
+        'export async function fetchCatalog(q: string) {',
+        '  const res = await fetch(`/api/catalog?q=${encodeURIComponent(q)}`);',
+        '  return res.json();',
+        '}',
+        'export function useCatalogQuery(q: string) {',
+        '  const [items, setItems] = useState([]);',
+        '  useEffect(() => { fetchCatalog(q).then(setItems); }, [q]);',
+        '  return items;',
+        '}',
+      ],
+      hunks: [],
+      fileComments: [
+        { tag: '⚠ Compatibilidad', text: 'useCatalogQuery.ts fue reescrito en 94%: validar cancelación con AbortController.' },
+        { tag: '✓ Reescritura clara', text: 'Separación limpia entre fetchCatalog y el hook.' },
+      ],
+    },
+  ];
+
+  function renderVsCodeCircuitPanel() {
+    if (!circuitPanelEl) return;
+    const f = st.ext.circuitFilter;
+    const filtered = EXT_CIRCUIT_COMMITS.filter((c) => {
+      if (f === 'new') return c.kind === 'new';
+      if (f === 'infra') return c.kind === 'infra';
+      if (f === 'pr') return Boolean(c.pr);
+      return true;
+    });
+    const staleCount = st.staleBranches.filter((b) => b.kind !== 'no-pr').length;
+    const showSvg = f === 'all';
+    const svgH = Math.max(30, filtered.length * 26 + 8);
+    const svgHtml = showSvg
+      ? `<svg class="circuit-svg-mini" width="36" height="${svgH}">` +
+        `<path d="M 10 13 L 10 ${svgH - 12}" stroke="#479ef5" stroke-width="2" fill="none" />` +
+        `<path d="M 20 13 L 20 39 L 10 49 L 10 65" stroke="#3fb950" stroke-width="2" fill="none" stroke-linejoin="round" />` +
+        `<path d="M 30 91 L 20 101 L 10 111" stroke="#a371f7" stroke-width="1.8" fill="none" stroke-linejoin="round" />` +
+        filtered
+          .map((c, idx) => {
+            const cx = 10 + c.lane * 10;
+            const cy = idx * 26 + 13;
+            return `<circle cx="${cx}" cy="${cy}" r="3.6" fill="#181818" stroke="${c.color}" stroke-width="2" />` +
+              (c.head ? `<circle cx="${cx}" cy="${cy}" r="1.5" fill="${c.color}" />` : '');
+          })
+          .join('') +
+        `</svg>`
+      : '';
+
+    const nodesHtml = filtered
+      .map((c) => {
+        const tagCls = c.kind === 'new' ? 'c-tag-new' : c.kind === 'infra' ? 'c-tag-infra' : '';
+        return `<div class="c-node ${c.head ? 'head' : ''}" data-circuit-pr="${c.pr || ''}" title="Clic para inspeccionar en Explorador PR">` +
+          `<span class="c-subj">${esc(c.subj)}</span>` +
+          `<span class="c-tag ${tagCls}">${esc(c.tag)}</span>` +
+          (c.pr ? `<span class="c-tag c-tag-pr">#${c.pr}</span>` : '') +
+        `</div>`;
+      })
+      .join('');
+
+    circuitPanelEl.innerHTML =
+      `<div class="circuit-hd">` +
+        `<span>▾ REPOS · CIRCUITO</span>` +
+        `<button type="button" class="circuit-hd-btn" id="ext-open-board-btn">Tablero PRs</button>` +
+      `</div>` +
+      `<div class="circuit-filters">` +
+        `<button type="button" class="c-chip ${f === 'all' ? 'active' : ''}" data-cfilt="all">Todos</button>` +
+        `<button type="button" class="c-chip ${f === 'new' ? 'active' : ''}" data-cfilt="new">+Nuevos</button>` +
+        `<button type="button" class="c-chip ${f === 'infra' ? 'active' : ''}" data-cfilt="infra">⚙ Infra</button>` +
+        `<button type="button" class="c-chip ${f === 'pr' ? 'active' : ''}" data-cfilt="pr">PRs</button>` +
+      `</div>` +
+      (staleCount > 0
+        ? `<div class="circuit-stale-mini" id="ext-stale-mini"><span>⚠ ${staleCount} sin remoto</span><strong>PR br →</strong></div>`
+        : '') +
+      `<div class="circuit-list">${svgHtml}${nodesHtml}</div>`;
+
+    document.getElementById('ext-open-board-btn')?.addEventListener('click', () => {
+      st.activeFile = '__ext_board__';
+      renderIDE();
+    });
+    document.getElementById('ext-stale-mini')?.addEventListener('click', () => {
+      openPrBrTui('pr');
+    });
+    circuitPanelEl.querySelectorAll('[data-cfilt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.ext.circuitFilter = btn.dataset.cfilt;
+        renderVsCodeCircuitPanel();
+      });
+    });
+    circuitPanelEl.querySelectorAll('[data-circuit-pr]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const prNum = Number(el.dataset.circuitPr) || 42;
+        st.ext.selectedPrNumber = prNum;
+        st.activeFile = '__ext_explorer__';
+        renderIDE();
+      });
+    });
+  }
+
+  function renderVsCodePrBoardView() {
+    const openPrs = st.prs.filter((p) => p.state === 'OPEN');
+    const cols = [
+      { id: 'drafts', title: 'Borradores', items: openPrs.filter((p) => p.draft), showNew: true },
+      { id: 'progress', title: 'En proceso', items: openPrs.filter((p) => !p.draft && !p.inInbox && !p.reviewer) },
+      { id: 'review', title: 'En revisión', items: openPrs.filter((p) => !p.draft && !p.inInbox && p.reviewer) },
+      { id: 'assigned', title: 'Asignados a mí', items: openPrs.filter((p) => !p.draft && p.inInbox), mine: true },
+    ];
+
+    const colsHtml = cols
+      .map((col) => {
+        const cards = col.items.length === 0
+          ? '<div style="color:#858585;font-size:10.5px;text-align:center;padding:8px;">Sin PRs</div>'
+          : col.items
+              .map((p, idx) => {
+                const ci = idx % 2 === 0 ? '<span class="ext-ci ext-ci-ok">✓ CI</span>' : '<span class="ext-ci ext-ci-pend">⏳ CI</span>';
+                const conf = p.number === 39 ? '<span class="ext-ci ext-ci-fail">⚠ Conflictos</span>' : '';
+                return `<div class="ext-card" data-ext-open-pr="${p.number}">` +
+                  `<div class="ext-card-meta"><span style="color:#58a6ff;font-weight:600;">frontend-web</span><span>#${p.number} · @${esc(p.author)}</span></div>` +
+                  `<div class="ext-card-title">${esc(p.title)}</div>` +
+                  `<div class="ext-card-meta"><span>${esc(p.head)} → ${esc(p.base)}</span></div>` +
+                  `<div style="display:flex;gap:4px;flex-wrap:wrap;">${ci}${conf}</div>` +
+                `</div>`;
+              })
+              .join('');
+
+        return `<div class="ext-col ${col.mine ? 'col-mine' : ''}">` +
+          `<div class="ext-col-hd"><span>${esc(col.title)}</span><span>${col.showNew ? '<button type="button" class="ext-btn" id="ext-board-newpr">+ PR</button> ' : ''}(${col.items.length})</span></div>` +
+          `<div class="ext-col-body">${cards}</div>` +
+        `</div>`;
+      })
+      .join('');
+
+    codeViewEl.innerHTML =
+      `<div class="ext-view">` +
+        `<div class="ext-topbar">` +
+          `<strong>Panel 2 · Tablero Kanban de PRs (clic en cualquier tarjeta para abrir el Asistente Fantasma)</strong>` +
+          `<button type="button" class="ext-btn ext-btn-primary" id="ext-jump-ghost">Abrir Explorador PR #42 →</button>` +
+        `</div>` +
+        `<div class="ext-kanban">${colsHtml}</div>` +
+      `</div>`;
+
+    document.getElementById('ext-jump-ghost')?.addEventListener('click', () => {
+      st.ext.selectedPrNumber = 42;
+      st.activeFile = '__ext_explorer__';
+      renderIDE();
+    });
+    document.getElementById('ext-board-newpr')?.addEventListener('click', () => {
+      openBranchTui('create');
+    });
+    codeViewEl.querySelectorAll('[data-ext-open-pr]').forEach((el) => {
+      el.addEventListener('click', () => {
+        st.ext.selectedPrNumber = Number(el.dataset.extOpenPr) || 42;
+        st.activeFile = '__ext_explorer__';
+        renderIDE();
+      });
+    });
+  }
+
+  function renderVsCodePrExplorerView() {
+    const fIdx = Math.min(st.ext.fileIdx, EXT_SMART_FILES.length - 1);
+    const f = EXT_SMART_FILES[fIdx];
+    const viewedSet = new Set(st.ext.viewed);
+    const viewedPct = Math.round((viewedSet.size / EXT_SMART_FILES.length) * 100);
+
+    const filesHtml = EXT_SMART_FILES.map((item, idx) => {
+      const isV = viewedSet.has(item.path);
+      return `<div class="ext-fitem ${idx === fIdx ? 'active' : ''} ${isV ? 'viewed' : ''}" data-ext-fidx="${idx}">` +
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">` +
+          `<strong style="font-size:10.5px;overflow:hidden;text-overflow:ellipsis;">${esc(item.name)}</strong>` +
+          `<button type="button" class="ext-btn" data-ext-viewed="${esc(item.path)}" style="padding:0 4px;font-size:9.5px;">${isV ? '✓' : '○'}</button>` +
+        `</div>` +
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">` +
+          `<span class="c-tag ${item.badgeCls}">${esc(item.badge)}</span>` +
+          `<span style="font-size:9.5px;color:#9da5b4;">+${item.add} -${item.del}</span>` +
+        `</div>` +
+      `</div>`;
+    }).join('');
+
+    const activeHunk = f.hunks.length
+      ? f.hunks.find((h) => h.changedLines.includes(st.ext.cursorLine)) ||
+        f.hunks.reduce((best, h) => (Math.abs(h.anchor - st.ext.cursorLine) < Math.abs(best.anchor - st.ext.cursorLine) ? h : best), f.hunks[0])
+      : null;
+
+    const changedSet = new Set(f.hunks.flatMap((h) => h.changedLines));
+    const linesHtml = f.lines
+      .map((txt, idx) => {
+        const ln = idx + 1;
+        const isCur = ln === st.ext.cursorLine;
+        const isChg = f.kind === 'added' || changedSet.has(ln);
+        const isDel = f.kind === 'deleted';
+        const bar = isDel ? '−' : isChg ? '+' : '';
+        const barCol = isDel ? '#f85149' : isChg ? '#3fb950' : '';
+        return `<div class="ext-cln ${isCur ? 'cur' : ''} ${isChg && !isDel ? 'chg' : ''} ${isDel ? 'del' : ''}" data-ext-line="${ln}">` +
+          `<span class="ext-ln-num">${ln}</span>` +
+          `<span class="ext-ln-bar" style="color:${barCol}">${bar}</span>` +
+          `<span>${esc(txt || ' ')}</span>` +
+        `</div>`;
+      })
+      .join('');
+
+    const mmTicks = f.hunks
+      .map((h) => `<div class="ext-mm-tick" style="top:${Math.round((h.anchor / Math.max(1, f.lines.length)) * 90)}%;background:#3fb950;"></div>`)
+      .join('') +
+      `<div class="ext-mm-tick" style="top:${Math.round(((st.ext.cursorLine - 1) / Math.max(1, f.lines.length)) * 90)}%;background:#58a6ff;"></div>`;
+
+    let ghostPaneHtml = '';
+    if (f.kind === 'ghost' && activeHunk) {
+      ghostPaneHtml =
+        `<div class="ext-ghost-pane">` +
+          `<div style="font-size:10.5px;font-weight:700;color:#58a6ff;">◀ Asistente Fantasma · L${activeHunk.anchor}</div>` +
+          `<div class="ext-ghost-card">` +
+            `<div style="font-weight:600;font-size:10.5px;">${esc(activeHunk.summary)}</div>` +
+            `<div style="font-size:9.5px;color:#9da5b4;">Antes había:</div>` +
+            `<div class="ext-g-before">${esc(activeHunk.before)}</div>` +
+            `<div style="text-align:center;color:#58a6ff;font-weight:700;line-height:1;">↓</div>` +
+            `<div style="font-size:9.5px;color:#9da5b4;">Ahora cambió a:</div>` +
+            `<div class="ext-g-after">${esc(activeHunk.after)}</div>` +
+            `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px;">` +
+              activeHunk.comments
+                .map((c) => `<button type="button" class="ext-s-chip" data-ext-comment="${esc(c.text)}">${esc(c.tag)}</button>`)
+                .join('') +
+            `</div>` +
+            `<div style="display:flex;gap:4px;flex-wrap:wrap;">` +
+              `<button type="button" class="ext-btn ext-btn-primary" id="ext-btn-inline">💬 Comentar L${activeHunk.anchor}</button>` +
+              `<button type="button" class="ext-btn" id="ext-btn-suggest">✎ \`\`\`suggestion</button>` +
+            `</div>` +
+          `</div>` +
+          (st.ext.pending.length
+            ? `<div style="font-size:10px;color:#e3b341;">Cola de review: ${st.ext.pending.length} comentario(s)</div>`
+            : '') +
+          (st.ext.toast ? `<div style="font-size:10px;color:#3fb950;">${esc(st.ext.toast)}</div>` : '') +
+        `</div>`;
+    } else {
+      const fComments = f.fileComments || [];
+      ghostPaneHtml =
+        `<div class="ext-ghost-pane">` +
+          `<div style="font-size:10.5px;font-weight:700;color:#58a6ff;">Asistente Inteligente</div>` +
+          `<div class="ext-ghost-card">` +
+            `<div style="font-weight:600;font-size:10.5px;">${esc(f.kindLabel)}</div>` +
+            `<div style="display:flex;flex-wrap:wrap;gap:4px;">` +
+              fComments
+                .map((c) => `<button type="button" class="ext-s-chip" data-ext-comment="${esc(c.text)}">${esc(c.tag)}</button>`)
+                .join('') +
+            `</div>` +
+          `</div>` +
+          (st.ext.toast ? `<div style="font-size:10px;color:#3fb950;">${esc(st.ext.toast)}</div>` : '') +
+        `</div>`;
+    }
+
+    codeViewEl.innerHTML =
+      `<div class="ext-view">` +
+        `<div class="ext-topbar">` +
+          `<div style="display:flex;align-items:center;gap:6px;">` +
+            `<button type="button" class="ext-btn" id="ext-back-board">← Tablero PRs</button>` +
+            `<strong>PR #${st.ext.selectedPrNumber} · Explorador Granular</strong>` +
+          `</div>` +
+          `<div style="display:flex;gap:5px;">` +
+            `<button type="button" class="ext-btn ext-btn-primary" id="ext-pr-approve">✓ Integrar (Squash)</button>` +
+            `<button type="button" class="ext-btn" id="ext-pr-return">↩ Devolver</button>` +
+          `</div>` +
+        `</div>` +
+        `<div class="ext-exp-body">` +
+          `<div class="ext-exp-files">` +
+            `<div style="padding:5px 7px;font-size:10px;color:#9da5b4;display:flex;justify-content:space-between;"><span>Archivos (${viewedSet.size}/${EXT_SMART_FILES.length} vistos)</span><span>${viewedPct}%</span></div>` +
+            `<div class="ext-prog-bar"><div class="ext-prog-fill" style="width:${viewedPct}%"></div></div>` +
+            filesHtml +
+          `</div>` +
+          `<div class="ext-exp-code-col">` +
+            `<div class="ext-smart-hdr">` +
+              `<div><strong>${esc(f.path)}</strong> · <span style="color:#9da5b4;">${esc(f.kindLabel)}</span></div>` +
+              (f.infra ? `<div class="ext-alert-infra">⚙ Infraestructura detectada: ${esc(f.infra)}</div>` : '') +
+              (f.brokenRefs.length ? `<div class="ext-alert-broken">⚠ Import roto detectado: ${esc(f.brokenRefs[0])}</div>` : '') +
+              (f.sections.length
+                ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">` +
+                  f.sections.map((s) => `<button type="button" class="ext-s-chip" data-ext-jump="${s.line}">${esc(s.title)} (L${s.line})</button>`).join('') +
+                  `</div>`
+                : '') +
+            `</div>` +
+            `<div class="ext-code-wrap">` +
+              `<div class="ext-code-lines">${linesHtml}</div>` +
+              `<div class="ext-minimap">${mmTicks}</div>` +
+            `</div>` +
+          `</div>` +
+          ghostPaneHtml +
+        `</div>` +
+      `</div>`;
+
+    document.getElementById('ext-back-board')?.addEventListener('click', () => {
+      st.activeFile = '__ext_board__';
+      renderIDE();
+    });
+    document.getElementById('ext-pr-approve')?.addEventListener('click', () => {
+      st.ext.toast = `✓ PR #${st.ext.selectedPrNumber} integrado (squash) vía repos pr inbox.`;
+      renderIDE();
+    });
+    document.getElementById('ext-pr-return')?.addEventListener('click', () => {
+      st.ext.toast = `↩ PR #${st.ext.selectedPrNumber} devuelto con comentario vía repos pr inbox.`;
+      renderIDE();
+    });
+    document.getElementById('ext-btn-inline')?.addEventListener('click', () => {
+      st.ext.pending.push({ path: f.path, line: st.ext.cursorLine });
+      st.ext.toast = `✓ Comentario inline publicado en ${f.name}:${activeHunk ? activeHunk.anchor : st.ext.cursorLine}`;
+      renderIDE();
+    });
+    document.getElementById('ext-btn-suggest')?.addEventListener('click', () => {
+      st.ext.pending.push({ path: f.path, line: st.ext.cursorLine });
+      st.ext.toast = `✓ Bloque \`\`\`suggestion encolado para L${activeHunk ? activeHunk.anchor : st.ext.cursorLine}`;
+      renderIDE();
+    });
+    codeViewEl.querySelectorAll('[data-ext-fidx]').forEach((el) => {
+      el.addEventListener('click', () => {
+        st.ext.fileIdx = Number(el.dataset.extFidx) || 0;
+        const nf = EXT_SMART_FILES[st.ext.fileIdx];
+        st.ext.cursorLine = nf && nf.hunks[0] ? nf.hunks[0].anchor : 1;
+        st.ext.toast = '';
+        renderIDE();
+      });
+    });
+    codeViewEl.querySelectorAll('[data-ext-viewed]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const fp = btn.dataset.extViewed;
+        if (st.ext.viewed.includes(fp)) st.ext.viewed = st.ext.viewed.filter((x) => x !== fp);
+        else st.ext.viewed.push(fp);
+        renderIDE();
+      });
+    });
+    codeViewEl.querySelectorAll('[data-ext-line]').forEach((el) => {
+      el.addEventListener('click', () => {
+        st.ext.cursorLine = Number(el.dataset.extLine) || 1;
+        renderIDE();
+      });
+    });
+    codeViewEl.querySelectorAll('[data-ext-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.ext.cursorLine = Number(btn.dataset.extJump) || 1;
+        renderIDE();
+      });
+    });
+    codeViewEl.querySelectorAll('[data-ext-comment]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.ext.toast = `✓ Insertado: "${btn.dataset.extComment.slice(0, 48)}..."`;
+        renderIDE();
+      });
+    });
+  }
+
   // =========================================================================
   // 3. TUI Views (faithful interactive simulation of real `repos` views)
   // =========================================================================
@@ -1180,6 +1694,55 @@
     st.tui = null;
     if (summaryHtml) st.shellLines.push(summaryHtml);
     renderAll();
+  }
+
+  function getDashboardActionCategories() {
+    const repoName = st.activeRepo || 'frontend-web';
+    const categories = [
+      {
+        id: 'sync',
+        label: 'Sincronización',
+        items: [
+          { id: 'sync', label: 'Sincronizar repos de trabajo', note: 'fetch --prune + pull --ff-only' },
+          { id: 'sync-all', label: '⚠ Sync masivo (TODAS las ramas)', note: 'Actualiza todas las ramas locales' },
+          { id: 'refresh', label: 'Reaplicar workspace (focus) y exclude', note: 'refresh + .git/info/exclude' },
+          { id: 'copy', label: 'Copiar / mover archivos entre repos o ramas', note: 'repos copy' },
+        ],
+      },
+      {
+        id: 'update',
+        label: 'Actualizar/Instalar',
+        items: [
+          { id: 'select', label: 'Seleccionar / descargar repos de trabajo', note: 'Ir a pestaña [Descargar]' },
+          { id: 'update', label: 'Actualizar catálogo desde GitHub', note: `org: ${st.rootConfig.org}` },
+          { id: 'ext', label: 'Instalar extensiones recomendadas', note: '.vscode/extensions.json' },
+          { id: 'clean', label: 'Limpiar carpetas de repos eliminados', note: 'Borra carpetas fuera de trabajo' },
+          { id: 'prune-branches', label: 'Limpiar ramas locales sin remoto (pr br)', note: 'PR cerrados y sin PR' },
+          { id: 'upgrade', label: 'Actualizar CLI repos a última versión', note: 'repos upgrade' },
+        ],
+      },
+      {
+        id: 'config',
+        label: 'Configuración',
+        items: [
+          { id: 'config', label: 'Configurar repos y ramas (repos config)', note: 'root + sub-repos por rama' },
+          { id: 'open', label: 'Abrir workspace en editor', note: st.rootConfig.workspaceFile },
+          { id: 'docs', label: 'Generar guía CLI_CONFIG_GUIDE.md', note: 'repos docs' },
+        ],
+      },
+      {
+        id: 'repo',
+        label: 'Repo',
+        items: [
+          { id: 'branch', label: `Ramas de ${repoName}`, note: 'repos branch' },
+          { id: 'focus', label: `Enfocar carpeta en ${repoName}`, note: 'repos focus' },
+          { id: 'pr', label: `Pull Requests de ${repoName}`, note: 'repos pr' },
+          { id: 'pr-br', label: `Limpiar ramas sin remoto de ${repoName}`, note: 'repos pr br' },
+          { id: 'doctor', label: `Diagnóstico de ${repoName}`, note: 'repos doctor' },
+        ],
+      },
+    ];
+    return categories;
   }
 
   function openDashboardTui(initialTab = 'view') {
@@ -1190,6 +1753,7 @@
       overlay: 'none', // 'none' | 'mass-sync' | 'log'
       viewCursor: activeIdx,
       dlCursor: 0,
+      actCat: 0,
       actCursor: 0,
       confirmChoice: 'confirm',
       status: '',
@@ -1219,6 +1783,46 @@
     st.tui = {
       kind: 'pr-hub',
       cursor: 0,
+      status: '',
+    };
+    renderAll();
+  }
+
+  function openPrBrTui(initialFilter = 'all') {
+    st.tui = {
+      kind: 'pr-br',
+      filter: initialFilter, // 'all' | 'pr' | 'no-pr'
+      cursor: 0,
+      status: '',
+    };
+    renderAll();
+  }
+
+  function openCopyTui(opts = {}) {
+    const entries = [
+      { name: 'SearchBar.tsx', isDir: false, checked: false },
+      { name: 'useDebounce.ts', isDir: false, checked: false },
+      { name: 'utils/', isDir: true, checked: false },
+      { name: 'types.ts', isDir: false, checked: false },
+    ];
+    if (opts.originArg) {
+      const hit = entries.find((e) => e.name.replace(/\/$/, '') === opts.originArg.replace(/\/$/, ''));
+      if (hit) hit.checked = true;
+    }
+    st.tui = {
+      kind: 'copy',
+      step: 'explore', // 'explore' | 'confirm'
+      mode: opts.mode || 'copy', // 'copy' | 'move'
+      panel: 'origin', // 'origin' | 'dest'
+      entries,
+      originCursor: 0,
+      destLevel: opts.destRepo ? (opts.destBranch ? 'folders' : 'branches') : 'repos',
+      destRepo: opts.destRepo || null,
+      destBranch: opts.destBranch || '',
+      destFolder: opts.destFolder || '',
+      destCursor: 0,
+      createNewBranch: true,
+      newBranchName: 'feat/copy-files',
       status: '',
     };
     renderAll();
@@ -1327,6 +1931,7 @@
       overlay: 'mass-sync',
       viewCursor: 2,
       dlCursor: 0,
+      actCat: 0,
       actCursor: 0,
       confirmChoice: 'confirm',
       status: '',
@@ -1397,8 +2002,13 @@
             out += `<div class="term-tui-line clickable ${cls}" data-row="${idx}">${sel ? '❯' : ' '} [${r.visible ? 'x' : ' '}] ${esc(pad(r.name, 19))} ${esc(parts)}</div>`;
           });
           out += divLine;
-          if (t.status) out += `<div class="term-tui-line t-yellow">${esc(t.status)}</div>`;
-          out += `<div class="term-tui-line t-dim">←→ tab · esp visible · t entrar al repo · Y sync --all · p pr · q/esc salir</div>`;
+          const staleClosedCount = st.staleBranches.filter((b) => b.kind !== 'no-pr').length;
+          if (t.status) {
+            out += `<div class="term-tui-line t-yellow">${esc(t.status)}</div>`;
+          } else if (staleClosedCount > 0) {
+            out += `<div class="term-tui-line t-yellow clickable" data-openstale="1">⚠ ${staleClosedCount} rama(s) locales con PR cerrado y sin remoto — pulsa [b] o clic para limpiar</div>`;
+          }
+          out += `<div class="term-tui-line t-dim">←→ tab · esp visible · t entrar · Y sync --all · p pr · b limpiar ramas · q/esc</div>`;
         } else if (t.tab === 'download') {
           const allDl = [
             ...st.repos.map((r) => ({ name: r.name, checked: true, local: true })),
@@ -1415,20 +2025,27 @@
           if (t.status) out += `<div class="term-tui-line t-yellow">${esc(t.status)}</div>`;
           out += `<div class="term-tui-line t-dim">↑↓ mover · espacio marcar · enter clonar · ←→ pestaña · q/esc</div>`;
         } else {
-          const acts = [
-            { id: 'sync', label: 'Sincronizar repos de trabajo', note: 'fetch --prune + pull --ff-only' },
-            { id: 'sync-all', label: '⚠ Sync masivo (TODAS las ramas)', note: 'Actualiza todas las ramas locales' },
-            { id: 'branch', label: 'Ramas de frontend-web', note: 'repos branch' },
-            { id: 'focus', label: 'Enfocar carpeta en frontend-web', note: 'repos focus' },
-            { id: 'config', label: 'Configurar repos y ramas', note: 'repos config' },
-            { id: 'doctor', label: 'Diagnóstico de frontend-web', note: 'repos doctor' },
-          ];
+          const cats = getDashboardActionCategories();
+          const safeCat = Math.min(t.actCat || 0, Math.max(0, cats.length - 1));
+          const activeCat = cats[safeCat] || cats[0];
+          const acts = activeCat.items;
+          const subTabsHtml = cats
+            .map((c, idx) => {
+              const label = `${idx + 1}:${c.label}`;
+              return idx === safeCat
+                ? `<span class="t-bold t-cyan">[${esc(label)}]</span>`
+                : `<span class="t-dim clickable" data-actcat="${idx}">${esc(label)}</span>`;
+            })
+            .join('  ');
+          out += `<div class="term-tui-line">${subTabsHtml}</div>`;
+          const safeAct = Math.min(t.actCursor || 0, Math.max(0, acts.length - 1));
           acts.forEach((a, idx) => {
-            const sel = idx === t.actCursor;
-            out += `<div class="term-tui-line clickable ${sel ? 't-bold t-cyan' : ''}" data-row="${idx}">${sel ? '❯' : ' '} ${esc(pad(a.label, 35))} <span class="t-dim">${esc(a.note)}</span></div>`;
+            const sel = idx === safeAct;
+            out += `<div class="term-tui-line clickable ${sel ? 't-bold t-cyan' : ''}" data-row="${idx}">${sel ? '❯' : ' '} ${esc(pad(a.label, 38))} <span class="t-dim">${esc(a.note)}</span></div>`;
           });
           out += divLine;
-          out += `<div class="term-tui-line t-dim">↑↓ mover · enter ejecutar · ←→ pestaña · q/esc</div>`;
+          if (t.status) out += `<div class="term-tui-line t-yellow">${esc(t.status)}</div>`;
+          out += `<div class="term-tui-line t-dim">↑↓ mover · enter ejecutar · ←→/1-${cats.length} categoría/pestaña · q/esc</div>`;
         }
       }
     } else if (t.kind === 'branch') {
@@ -1565,6 +2182,7 @@
         { id: 'returned', label: `PRs devueltos o cerrados (returned · ${getReturnedPrs().length})`, note: 'Ver comentario del revisor y retomar' },
         { id: 'create', label: 'Crear PR para la rama actual', note: curPr ? `Ya existe PR #${curPr.number}` : 'Crea PR en GitHub' },
         { id: 'view', label: 'Ver detalle del PR actual', note: curPr ? `#${curPr.number} [${curPr.draft ? 'DRAFT' : 'OPEN'}]` : 'Sin PR en esta rama' },
+        { id: 'br', label: 'Limpiar ramas locales sin remoto (pr br)', note: `${st.staleBranches.length} candidata(s)` },
       ];
       out += `<div class="term-tui-line t-bold t-cyan">repos pr · frontend-web · rama: ${esc(br)}</div>`;
       items.forEach((it, idx) => {
@@ -1574,6 +2192,92 @@
       out += divLine;
       if (t.status) out += `<div class="term-tui-line t-yellow">${esc(t.status)}</div>`;
       out += `<div class="term-tui-line t-dim">↑↓ mover · enter abrir · q/esc salir</div>`;
+    } else if (t.kind === 'pr-br') {
+      const repoName = st.activeRepo || 'frontend-web';
+      const all = st.staleBranches;
+      const prCount = all.filter((b) => b.kind !== 'no-pr').length;
+      const noPrCount = all.filter((b) => b.kind === 'no-pr').length;
+      const filtered = t.filter === 'pr' ? all.filter((b) => b.kind !== 'no-pr') : t.filter === 'no-pr' ? all.filter((b) => b.kind === 'no-pr') : all;
+      out += `<div class="term-tui-line t-bold t-cyan">repos pr br · ${esc(repoName)} · Limpieza de ramas locales sin remoto</div>`;
+      const fAll = t.filter === 'all' ? `<span class="t-bold t-cyan">[Todas (${all.length})]</span>` : `<span class="t-dim clickable" data-brfilter="all">Todas (${all.length})</span>`;
+      const fPr = t.filter === 'pr' ? `<span class="t-bold t-cyan">[PR cerrado (${prCount})]</span>` : `<span class="t-dim clickable" data-brfilter="pr">PR cerrado (${prCount})</span>`;
+      const fNo = t.filter === 'no-pr' ? `<span class="t-bold t-cyan">[Sin PR (${noPrCount})]</span>` : `<span class="t-dim clickable" data-brfilter="no-pr">Sin PR (${noPrCount})</span>`;
+      out += `<div class="term-tui-line">${fAll}  ${fPr}  ${fNo}</div>`;
+      if (filtered.length === 0) {
+        out += `<div class="term-tui-line t-green">  ✓ No hay ramas locales sin remoto en este filtro.</div>`;
+      } else {
+        const safeIdx = Math.min(t.cursor || 0, Math.max(0, filtered.length - 1));
+        filtered.forEach((b, idx) => {
+          const sel = idx === safeIdx;
+          const badge = b.kind === 'pr-merged'
+            ? `PR #${b.prNumber} merged · origen borrado · ${b.when}`
+            : b.kind === 'pr-closed'
+              ? `PR #${b.prNumber} cerrado · origen borrado · ${b.when}`
+              : `sin PR · sin remoto · ${b.when}`;
+          const cls = sel ? 't-bold t-cyan' : b.kind === 'no-pr' ? 't-dim' : 't-green';
+          out += `<div class="term-tui-line clickable ${cls}" data-row="${idx}">${sel ? '❯' : ' '} [${b.checked ? 'x' : ' '}] ${esc(pad(b.branch, 26))} ${esc(badge)}</div>`;
+        });
+      }
+      out += divLine;
+      if (t.status) out += `<div class="term-tui-line t-yellow">${esc(t.status)}</div>`;
+      const selectedCount = all.filter((b) => b.checked).length;
+      out += `<div class="term-tui-line t-dim">${selectedCount} marcada(s) · esp marcar · a todas · enter borrar · ←→ filtro · q/esc</div>`;
+    } else if (t.kind === 'copy') {
+      const selEntries = t.entries.filter((e) => e.checked);
+      const destBranches = ['main', 'develop', 'feat/shared-ui'];
+      const destFolders = ['', 'src', 'src/shared', 'packages/utils'];
+      const destSummary = !t.destRepo
+        ? '(elige destino)'
+        : !t.destBranch
+          ? `${t.destRepo} › (elige rama)`
+          : `${t.destRepo}:${t.destBranch}${t.destFolder ? `/${t.destFolder}` : ''}`;
+
+      if (t.step === 'confirm') {
+        const names = selEntries.map((e) => e.name).join(', ');
+        out += `<div class="term-tui-line t-bold ${t.mode === 'move' ? 't-yellow' : 't-cyan'}">Confirmar ${t.mode === 'move' ? 'MOVER' : 'COPIAR'} · ${selEntries.length} elemento(s) → ${esc(destSummary)}</div>`;
+        out += `<div class="term-tui-line t-dim">  Elementos: ${esc(names)}</div>`;
+        out += `<div class="term-tui-line clickable ${t.createNewBranch ? 't-bold t-cyan' : ''}" data-copybranch="new">${t.createNewBranch ? '❯ (●)' : '  ( )'} Crear rama adicional en ${esc(t.destRepo)} (${esc(t.newBranchName)})</div>`;
+        out += `<div class="term-tui-line clickable ${!t.createNewBranch ? 't-bold t-cyan' : ''}" data-copybranch="direct">${!t.createNewBranch ? '❯ (●)' : '  ( )'} Aplicar directamente en "${esc(t.destBranch)}"</div>`;
+        out += `<div class="term-tui-line t-green">  Commit: chore/${t.mode} ${esc(names)} from ${esc(st.activeRepo || 'frontend-web')}</div>`;
+        out += divLine;
+        out += `<div class="term-tui-line t-dim">←→/esp elegir rama · enter commitear y sincronizar con remoto · esc volver</div>`;
+      } else {
+        out += `<div class="term-tui-line t-bold ${t.mode === 'move' ? 't-yellow' : 't-cyan'}">repos copy · [${t.mode === 'move' ? 'Mover' : 'Copiar'}] · ${selEntries.length} sel. → ${esc(destSummary)}</div>`;
+        const rightTitle = t.destLevel === 'repos'
+          ? 'DESTINO · 1/3 Repositorios'
+          : t.destLevel === 'branches'
+            ? `DESTINO · 2/3 ${t.destRepo} › Ramas`
+            : `DESTINO · 3/3 ${t.destRepo}:${t.destBranch}`;
+        const rightItems = t.destLevel === 'repos'
+          ? st.repos.map((r) => ({ label: `${r.name} (${r.branch})`, marked: t.destRepo === r.name }))
+          : t.destLevel === 'branches'
+            ? destBranches.map((b) => ({ label: b, marked: t.destBranch === b }))
+            : destFolders.map((f) => ({ label: f ? `${f}/` : '. (raíz del repo)', marked: t.destFolder === f }));
+        out += `<div class="term-tui-line"><span class="${t.panel === 'origin' ? 't-bold t-cyan' : 't-dim'}">${esc(pad(`${t.panel === 'origin' ? '▸ ' : '  '}ORIGEN: ${st.cwd.join('/') || 'frontend-web'}`, 35))}</span> <span class="t-dim">│</span> <span class="${t.panel === 'dest' ? 't-bold t-cyan' : 't-dim'}">${esc(`${t.panel === 'dest' ? '▸ ' : '  '}${rightTitle}`)}</span></div>`;
+        const maxRows = Math.max(t.entries.length, rightItems.length);
+        for (let i = 0; i < maxRows; i++) {
+          const le = t.entries[i];
+          const re = rightItems[i];
+          let leftHtml = esc(pad('', 35));
+          if (le) {
+            const selL = t.panel === 'origin' && i === t.originCursor;
+            const lText = `${selL ? '❯' : ' '} [${le.checked ? 'x' : ' '}] ${le.isDir ? '📁' : '📄'} ${le.name}`;
+            leftHtml = `<span class="clickable ${selL ? 't-bold t-cyan' : le.checked ? 't-green' : ''}" data-copyleft="${i}">${esc(pad(lText, 35))}</span>`;
+          }
+          let rightHtml = '';
+          if (re) {
+            const selR = t.panel === 'dest' && i === t.destCursor;
+            const rText = t.destLevel === 'folders'
+              ? `${selR ? '❯' : ' '} [${re.marked ? 'x' : ' '}] ${re.label}${re.marked ? ' ★' : ''}`
+              : `${selR ? '❯' : ' '} ${re.label}`;
+            rightHtml = `<span class="clickable ${selR ? 't-bold t-cyan' : re.marked ? 't-green' : ''}" data-copyright="${i}">${esc(rText)}</span>`;
+          }
+          out += `<div class="term-tui-line">${leftHtml} <span class="t-dim">│</span> ${rightHtml}</div>`;
+        }
+        out += divLine;
+        if (t.status) out += `<div class="term-tui-line t-yellow">${esc(t.status)}</div>`;
+        out += `<div class="term-tui-line t-dim">tab panel · ↑↓ mover · →/esp elegir · ← volver · m copiar/mover · enter continuar · q/esc</div>`;
+      }
     } else if (t.kind === 'pr-review') {
       const br = getCurrentBranch();
       const pr = getBranchPr(br);
@@ -1741,7 +2445,66 @@
       el.addEventListener('click', () => {
         if (st.tui && st.tui.kind === 'dashboard') {
           st.tui.tab = el.dataset.tabset;
+          st.tui.actCursor = 0;
+          st.tui.status = '';
           renderAll();
+        }
+      });
+    });
+    termScreenEl.querySelectorAll('[data-actcat]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.dataset.actcat);
+        if (st.tui && st.tui.kind === 'dashboard' && !Number.isNaN(idx)) {
+          st.tui.tab = 'actions';
+          st.tui.actCat = idx;
+          st.tui.actCursor = 0;
+          st.tui.status = '';
+          renderAll();
+        }
+      });
+    });
+    termScreenEl.querySelectorAll('[data-brfilter]').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (st.tui && st.tui.kind === 'pr-br') {
+          st.tui.filter = el.dataset.brfilter;
+          st.tui.cursor = 0;
+          st.tui.status = '';
+          renderAll();
+        }
+      });
+    });
+    termScreenEl.querySelectorAll('[data-copyleft]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.dataset.copyleft);
+        if (st.tui && st.tui.kind === 'copy' && !Number.isNaN(idx)) {
+          st.tui.panel = 'origin';
+          st.tui.originCursor = idx;
+          handleTuiKey(' ');
+        }
+      });
+    });
+    termScreenEl.querySelectorAll('[data-copyright]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.dataset.copyright);
+        if (st.tui && st.tui.kind === 'copy' && !Number.isNaN(idx)) {
+          st.tui.panel = 'dest';
+          st.tui.destCursor = idx;
+          handleTuiKey(st.tui.destLevel === 'folders' ? ' ' : 'ArrowRight');
+        }
+      });
+    });
+    termScreenEl.querySelectorAll('[data-copybranch]').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (st.tui && st.tui.kind === 'copy' && st.tui.step === 'confirm') {
+          st.tui.createNewBranch = el.dataset.copybranch === 'new';
+          renderAll();
+        }
+      });
+    });
+    termScreenEl.querySelectorAll('[data-openstale]').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (st.tui && st.tui.kind === 'dashboard') {
+          openPrBrTui('pr');
         }
       });
     });
@@ -1783,6 +2546,9 @@
         } else if (st.tui.kind === 'pr-hub') {
           st.tui.cursor = idx;
           handleTuiKey('Enter');
+        } else if (st.tui.kind === 'pr-br') {
+          st.tui.cursor = idx;
+          handleTuiKey(' ');
         } else if (st.tui.kind === 'pr-review') {
           st.tui.cursor = idx;
           handleTuiKey('Enter');
@@ -1888,18 +2654,18 @@
     }
     if (cmd === 'help' || (cmd === 'repos' && (parts[1] === 'help' || parts[1] === '--help' || parts[1] === '-h'))) {
       st.shellLines.push(
-        '<span class="t-bold t-cyan">repos v2.1.0</span> — Comandos disponibles en el simulador:\n' +
-        '  <span class="t-cyan">repos</span>                        Panel multi-repositorio ([Vista] · [Descargar] · [Acciones])\n' +
+        '<span class="t-bold t-cyan">repos v2.2.0</span> — Comandos disponibles en el simulador:\n' +
+        '  <span class="t-cyan">repos</span>                        Panel multi-repositorio ([Vista] · [Descargar] · [Acciones] por categorías)\n' +
         '  <span class="t-cyan">repos branch</span>                 Selector interactivo de ramas (cambiar / borrar / Ctrl+N crear)\n' +
         '  <span class="t-cyan">repos new branch [rama]</span>      Crea rama + PR draft (equivalente a repos branch new)\n' +
         '  <span class="t-cyan">repos delete branch [rama]</span>   Elimina rama en local y origin (equivalente a repos branch delete)\n' +
         '  <span class="t-cyan">repos focus / into / unfocus</span> Enfoque de carpetas por rama y anclados ★\n' +
         '  <span class="t-cyan">repos commit</span>                 Asistente de commit (PR a ready → In Process)\n' +
         '  <span class="t-cyan">repos to</span>                     Enviar cambios a rama destino (test/staging)\n' +
-        '  <span class="t-cyan">repos pr</span>                     Hub interactivo de Pull Requests (repos new pr / create)\n' +
-        '  <span class="t-cyan">repos review</span>                 Atajo de repos pr review (commands_up → Review)\n' +
-        '  <span class="t-cyan">repos inbox</span>                  Atajo de repos pr inbox (merge → Done · devolver · cerrar)\n' +
-        '  <span class="t-cyan">repos returned</span>               Atajo de repos pr returned (ver comentario y retomar)\n' +
+        '  <span class="t-cyan">repos copy [&lt;orig&gt; to &lt;dest&gt;]</span> Explorador 2 paneles para copiar/mover archivos entre repos o ramas\n' +
+        '  <span class="t-cyan">repos pr / pr br</span>             Hub de PRs y limpieza de ramas locales sin remoto (PR cerrados / sin PR)\n' +
+        '  <span class="t-cyan">repos review / inbox / returned</span> Atajos directos del ciclo de Pull Requests\n' +
+        '  <span class="t-cyan">repos upgrade [--check]</span>      Comprobar/actualizar repos (auto-actualización discreta cada 6h)\n' +
         '  <span class="t-cyan">repos doctor / config</span>        Diagnóstico asistido y panel de configuración\n' +
         '  <span class="t-cyan">repos sync --all</span>             Actualización masiva de todas las ramas\n' +
         '  <span class="t-dim">Navegación: cd &lt;ruta&gt;, ls, pwd, t en Dashboard · --json: repos list --json</span>'
@@ -1947,7 +2713,7 @@
       return;
     }
     if (sub === '--version' || sub === '-v') {
-      st.shellLines.push('2.1.0');
+      st.shellLines.push('2.2.0');
       renderAll();
       return;
     }
@@ -2241,6 +3007,16 @@
         renderAll();
         return;
       }
+      if (prSub === 'br' || prSub === 'branches' || prSub === 'prune') {
+        if (hasJson) {
+          st.shellLines.push(`<span class="t-green">${esc(JSON.stringify({ ok: true, data: { candidates: st.staleBranches, deleted: [] } }, null, 2))}</span>`);
+          renderAll();
+          return;
+        }
+        const f = parts.includes('--pr-only') ? 'pr' : parts.includes('--without-pr') ? 'no-pr' : 'all';
+        openPrBrTui(f);
+        return;
+      }
       if (prSub === 'view') {
         const pr = getBranchPr(getCurrentBranch());
         if (!pr) st.shellLines.push(`<span class="t-yellow">No hay PR asociado a "${esc(getCurrentBranch())}".</span>`);
@@ -2249,6 +3025,81 @@
         return;
       }
       openPrHubTui();
+      return;
+    }
+    if (sub === 'upgrade' || sub === 'self-update') {
+      const checkOnly = parts.includes('--check');
+      const payload = {
+        checked: true,
+        updated: false,
+        upToDate: true,
+        currentVersion: '2.2.0',
+        latestVersion: '2.2.0',
+        mode: 'binary',
+        autoUpdateIntervalHours: 6,
+      };
+      if (hasJson) {
+        st.shellLines.push(`<span class="t-green">${esc(JSON.stringify({ ok: true, data: payload }, null, 2))}</span>`);
+      } else if (checkOnly) {
+        st.shellLines.push('<span class="t-green">✓ repos v2.2.0 está actualizado (última release: v2.2.0).</span>');
+        st.shellLines.push('<span class="t-dim">ℹ Auto-actualización discreta activa en segundo plano cada 6h (REPOS_NO_AUTO_UPDATE=1 para desactivar).</span>');
+      } else {
+        st.shellLines.push('<span class="t-green">✓ repos v2.2.0 ya está en la última versión.</span>');
+      }
+      renderAll();
+      return;
+    }
+    if (sub === 'copy' || sub === 'cp') {
+      const rawArgs = parts.slice(2).filter((p) => !p.startsWith('-'));
+      const toIdx = rawArgs.findIndex((p) => p.toLowerCase() === 'to');
+      const originArg = toIdx >= 0 ? rawArgs[0] : rawArgs[0];
+      const destRaw = toIdx >= 0 ? rawArgs[toIdx + 1] : rawArgs[1];
+      let destRepo = null;
+      let destBranch = '';
+      let destFolder = '';
+      if (destRaw) {
+        const cIdx = destRaw.indexOf(':');
+        if (cIdx > 0) {
+          destRepo = destRaw.slice(0, cIdx);
+          const rest = destRaw.slice(cIdx + 1);
+          const sIdx = rest.indexOf('/');
+          destBranch = sIdx > 0 ? rest.slice(0, sIdx) : rest;
+          destFolder = sIdx > 0 ? rest.slice(sIdx + 1) : '';
+        } else {
+          destRepo = destRaw;
+        }
+      }
+      const mode = parts.includes('--move') ? 'move' : 'copy';
+      if (hasJson || (parts.includes('-y') && originArg && destRepo)) {
+        const nbIdx = parts.indexOf('--new-branch');
+        const targetBranch = nbIdx > 0 && parts[nbIdx + 1] ? parts[nbIdx + 1] : (destBranch || 'main');
+        const payload = {
+          mode,
+          destRepoName: destRepo || 'api-gateway',
+          targetBranch,
+          createdNewBranch: Boolean(nbIdx > 0 && parts[nbIdx + 1]),
+          destSubfolder: destFolder,
+          copiedFiles: [destFolder ? `${destFolder}/${originArg || 'utils.ts'}` : (originArg || 'utils.ts')],
+          commitMessage: `chore/${mode} ${originArg || 'utils.ts'} from ${st.activeRepo || 'frontend-web'}`,
+          pushed: !parts.includes('--no-push'),
+        };
+        if (hasJson) {
+          st.shellLines.push(`<span class="t-green">${esc(JSON.stringify({ ok: true, data: payload }, null, 2))}</span>`);
+        } else {
+          st.shellLines.push(
+            `<span class="t-green">✓ ${payload.copiedFiles.length} archivo(s) ${mode === 'move' ? 'movido(s)' : 'copiado(s)'} → ${esc(payload.destRepoName)}:${esc(payload.targetBranch)}${payload.destSubfolder ? `/${esc(payload.destSubfolder)}` : ''} (sincronizado con remoto).</span>`
+          );
+        }
+        renderAll();
+        return;
+      }
+      openCopyTui({
+        originArg,
+        destRepo,
+        destBranch,
+        destFolder,
+        mode,
+      });
       return;
     }
     if (sub === 'doctor') {
@@ -2334,13 +3185,36 @@
         return;
       }
       if (key === 'ArrowRight' || key === 'Tab') {
-        t.tab = t.tab === 'view' ? 'download' : t.tab === 'download' ? 'actions' : 'view';
+        const cats = getDashboardActionCategories();
+        if (t.tab === 'view') {
+          t.tab = 'download';
+        } else if (t.tab === 'download') {
+          t.tab = 'actions';
+          t.actCat = 0;
+        } else if ((t.actCat || 0) < cats.length - 1) {
+          t.actCat = (t.actCat || 0) + 1;
+        } else {
+          t.tab = 'view';
+          t.actCat = 0;
+        }
+        t.actCursor = 0;
         t.status = '';
         renderAll();
         return;
       }
       if (key === 'ArrowLeft') {
-        t.tab = t.tab === 'view' ? 'actions' : t.tab === 'actions' ? 'download' : 'view';
+        const cats = getDashboardActionCategories();
+        if (t.tab === 'view') {
+          t.tab = 'actions';
+          t.actCat = Math.max(0, cats.length - 1);
+        } else if (t.tab === 'download') {
+          t.tab = 'view';
+        } else if ((t.actCat || 0) > 0) {
+          t.actCat = (t.actCat || 0) - 1;
+        } else {
+          t.tab = 'download';
+        }
+        t.actCursor = 0;
         t.status = '';
         renderAll();
         return;
@@ -2365,6 +3239,9 @@
           t.confirmChoice = 'confirm';
         } else if (key === 'p') {
           openPrInboxTui();
+          return;
+        } else if (key === 'b' || key === 'B') {
+          openPrBrTui('pr');
           return;
         }
         renderAll();
@@ -2397,26 +3274,79 @@
         return;
       }
       if (t.tab === 'actions') {
-        if (key === 'ArrowUp') t.actCursor = Math.max(0, t.actCursor - 1);
-        else if (key === 'ArrowDown') t.actCursor = Math.min(5, t.actCursor + 1);
-        else if (key === 'Enter') {
-          if (t.actCursor === 0) {
+        const cats = getDashboardActionCategories();
+        const safeCat = Math.min(t.actCat || 0, Math.max(0, cats.length - 1));
+        const acts = cats[safeCat] ? cats[safeCat].items : [];
+        if (key === 'ArrowUp') {
+          t.actCursor = Math.max(0, (t.actCursor || 0) - 1);
+        } else if (key === 'ArrowDown') {
+          t.actCursor = Math.min(Math.max(0, acts.length - 1), (t.actCursor || 0) + 1);
+        } else if (key >= '1' && key <= '9') {
+          const idx = Number(key) - 1;
+          if (idx < cats.length) {
+            t.actCat = idx;
+            t.actCursor = 0;
+            t.status = '';
+          }
+        } else if (key === 's' || key === 'S') {
+          t.tab = 'download';
+          t.status = '';
+        } else if (key === 'Enter') {
+          const act = acts[Math.min(t.actCursor || 0, Math.max(0, acts.length - 1))];
+          if (!act) return;
+          if (act.id === 'sync') {
             st.repos.forEach((r) => { r.pendingPull = 0; });
             t.overlay = 'log';
-            t.logTitle = 'Sync terminado · 5 ok · 0 errores';
+            t.logTitle = `Sync terminado · ${st.repos.length} ok · 0 errores`;
             t.logLines = st.repos.map((r) => `✓ ${pad(r.name, 20)} al día`);
-          } else if (t.actCursor === 1) {
+          } else if (act.id === 'sync-all') {
             t.overlay = 'mass-sync';
-          } else if (t.actCursor === 2) {
-            openBranchTui();
+          } else if (act.id === 'refresh') {
+            t.status = `Workspace (${st.rootConfig.workspaceFile}) y .git/info/exclude reaplicados.`;
+          } else if (act.id === 'copy') {
+            openCopyTui();
             return;
-          } else if (t.actCursor === 3) {
-            openFocusTui();
+          } else if (act.id === 'select') {
+            t.tab = 'download';
+            t.status = '';
+          } else if (act.id === 'update') {
+            const totalRepos = st.repos.length + st.catalogExtras.length;
+            t.overlay = 'log';
+            t.logTitle = 'Catálogo de GitHub actualizado';
+            t.logLines = [`✓ ${totalRepos} repo(s) encontrados en ${st.rootConfig.org} (${st.catalogExtras.length} sin descargar).`];
+          } else if (act.id === 'ext') {
+            t.overlay = 'log';
+            t.logTitle = 'Extensiones recomendadas';
+            t.logLines = ['✓ Instaladas desde .vscode/extensions.json (0 errores).'];
+          } else if (act.id === 'clean') {
+            t.status = 'No hay carpetas locales para limpiar.';
+          } else if (act.id === 'prune-branches' || act.id === 'pr-br') {
+            openPrBrTui('all');
             return;
-          } else if (t.actCursor === 4) {
+          } else if (act.id === 'upgrade') {
+            t.overlay = 'log';
+            t.logTitle = 'Actualización de repos';
+            t.logLines = [
+              '✓ repos v2.2.0 ya está en la última versión.',
+              'ℹ La CLI comprueba y aplica actualizaciones discretamente en segundo plano cada 6h.',
+            ];
+          } else if (act.id === 'config') {
             openConfigTui();
             return;
-          } else {
+          } else if (act.id === 'open') {
+            t.status = `Abriendo ${st.rootConfig.workspaceFile} en ${st.rootConfig.editor}...`;
+          } else if (act.id === 'docs') {
+            t.status = 'Documentación generada: CLI_CONFIG_GUIDE.md';
+          } else if (act.id === 'branch') {
+            openBranchTui();
+            return;
+          } else if (act.id === 'focus') {
+            openFocusTui();
+            return;
+          } else if (act.id === 'pr') {
+            openPrHubTui();
+            return;
+          } else if (act.id === 'doctor') {
             openDoctorTui();
             return;
           }
@@ -2688,11 +3618,12 @@
     if (t.kind === 'pr-hub') {
       if (key === 'Escape' || key === 'q' || key === 'Q') { exitTui(); return; }
       if (key === 'ArrowUp') t.cursor = Math.max(0, t.cursor - 1);
-      else if (key === 'ArrowDown') t.cursor = Math.min(4, t.cursor + 1);
+      else if (key === 'ArrowDown') t.cursor = Math.min(5, t.cursor + 1);
       else if (key === 'Enter') {
         if (t.cursor === 0) { openPrReviewTui(); return; }
         if (t.cursor === 1) { openPrInboxTui(); return; }
         if (t.cursor === 2) { openPrReturnedTui(); return; }
+        if (t.cursor === 5) { openPrBrTui('all'); return; }
         if (t.cursor === 3) {
           const br = getCurrentBranch();
           if (getBranchPr(br)) {
@@ -2715,6 +3646,123 @@
           if (!pr) t.status = `Sin PR asociado a "${br}".`;
           else exitTui(`<span class="t-bold t-cyan">#${pr.number} ${esc(pr.title)}</span> [${pr.state}${pr.draft ? '/DRAFT' : ''}] (${esc(pr.head)} → ${esc(pr.base)})`);
           if (pr) return;
+        }
+      }
+      renderAll();
+      return;
+    }
+
+    // --- PR Stale Branches (`repos pr br`) ---
+    if (t.kind === 'pr-br') {
+      const all = st.staleBranches;
+      const filtered = t.filter === 'pr' ? all.filter((b) => b.kind !== 'no-pr') : t.filter === 'no-pr' ? all.filter((b) => b.kind === 'no-pr') : all;
+      if (key === 'Escape' || key === 'q' || key === 'Q') { exitTui(); return; }
+      if (key === 'ArrowRight' || key === 'Tab') {
+        t.filter = t.filter === 'all' ? 'pr' : t.filter === 'pr' ? 'no-pr' : 'all';
+        t.cursor = 0;
+        t.status = '';
+      } else if (key === 'ArrowLeft') {
+        t.filter = t.filter === 'all' ? 'no-pr' : t.filter === 'no-pr' ? 'pr' : 'all';
+        t.cursor = 0;
+        t.status = '';
+      } else if (key === 'ArrowUp') {
+        t.cursor = Math.max(0, (t.cursor || 0) - 1);
+      } else if (key === 'ArrowDown') {
+        t.cursor = Math.min(Math.max(0, filtered.length - 1), (t.cursor || 0) + 1);
+      } else if (key === ' ') {
+        const item = filtered[Math.min(t.cursor || 0, Math.max(0, filtered.length - 1))];
+        if (item) {
+          item.checked = !item.checked;
+          t.status = '';
+        }
+      } else if (key === 'a' || key === 'A') {
+        const allChecked = filtered.every((b) => b.checked);
+        filtered.forEach((b) => { b.checked = !allChecked; });
+        t.status = '';
+      } else if (key === 'Enter') {
+        const toDelete = all.filter((b) => b.checked);
+        if (!toDelete.length) {
+          t.status = 'Marca al menos una rama con Espacio (o pulsa Esc/q para salir).';
+        } else {
+          const names = toDelete.map((b) => b.branch);
+          st.staleBranches = all.filter((b) => !b.checked);
+          exitTui(`<span class="t-green">✓ Ramas locales borradas (${names.length}): ${esc(names.join(', '))}</span>`);
+          return;
+        }
+      }
+      renderAll();
+      return;
+    }
+
+    // --- Copy / Move 2-panel explorer (`repos copy`) ---
+    if (t.kind === 'copy') {
+      const destBranches = ['main', 'develop', 'feat/shared-ui'];
+      const destFolders = ['', 'src', 'src/shared', 'packages/utils'];
+      if (t.step === 'confirm') {
+        if (key === 'Escape') { t.step = 'explore'; renderAll(); return; }
+        if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown' || key === ' ') {
+          t.createNewBranch = !t.createNewBranch;
+          renderAll();
+          return;
+        }
+        if (t.createNewBranch && key === 'Backspace') {
+          t.newBranchName = t.newBranchName.slice(0, -1);
+          renderAll();
+          return;
+        }
+        if (t.createNewBranch && key.length === 1 && key > ' ') {
+          t.newBranchName += key;
+          renderAll();
+          return;
+        }
+        if (key === 'Enter') {
+          const sel = t.entries.filter((e) => e.checked);
+          const targetBranch = t.createNewBranch ? (t.newBranchName || 'feat/copy-files') : t.destBranch;
+          const verb = t.mode === 'move' ? 'movido(s)' : 'copiado(s)';
+          exitTui(
+            `<span class="t-green">✓ ${sel.length} elemento(s) ${verb} → ${esc(t.destRepo)}:${esc(targetBranch)}${t.destFolder ? `/${esc(t.destFolder)}` : ''} · commit creado y sincronizado con origin/${esc(targetBranch)}.</span>`
+          );
+          return;
+        }
+        return;
+      }
+
+      if (key === 'Escape' || key === 'q' || key === 'Q') { exitTui(); return; }
+      if (key === 'Tab') { t.panel = t.panel === 'origin' ? 'dest' : 'origin'; t.status = ''; renderAll(); return; }
+      if (key === 'm' || key === 'M') { t.mode = t.mode === 'copy' ? 'move' : 'copy'; t.status = `Modo: ${t.mode === 'move' ? 'MOVER' : 'COPIAR'}`; renderAll(); return; }
+
+      if (t.panel === 'origin') {
+        if (key === 'ArrowUp') t.originCursor = Math.max(0, t.originCursor - 1);
+        else if (key === 'ArrowDown') t.originCursor = Math.min(t.entries.length - 1, t.originCursor + 1);
+        else if (key === ' ') {
+          const it = t.entries[t.originCursor];
+          if (it) it.checked = !it.checked;
+        } else if (key === 'Enter') {
+          if (!t.entries.some((e) => e.checked)) t.status = 'Marca al menos un archivo o carpeta con Espacio.';
+          else if (!t.destRepo || !t.destBranch) { t.panel = 'dest'; t.status = 'Elige repo y rama destino en el panel derecho.'; }
+          else { t.step = 'confirm'; t.status = ''; }
+        }
+      } else {
+        const listLen = t.destLevel === 'repos' ? st.repos.length : t.destLevel === 'branches' ? destBranches.length : destFolders.length;
+        if (key === 'ArrowUp') t.destCursor = Math.max(0, t.destCursor - 1);
+        else if (key === 'ArrowDown') t.destCursor = Math.min(Math.max(0, listLen - 1), t.destCursor + 1);
+        else if (key === 'ArrowLeft') {
+          if (t.destLevel === 'folders') { t.destLevel = 'branches'; t.destCursor = 0; }
+          else if (t.destLevel === 'branches') { t.destLevel = 'repos'; t.destCursor = 0; }
+        } else if (key === 'ArrowRight' || key === ' ' || key === 'Enter') {
+          if (t.destLevel === 'repos') {
+            const r = st.repos[t.destCursor];
+            if (r) { t.destRepo = r.name; t.destLevel = 'branches'; t.destCursor = 0; }
+          } else if (t.destLevel === 'branches') {
+            const b = destBranches[t.destCursor];
+            if (b) { t.destBranch = b; t.destLevel = 'folders'; t.destCursor = 0; }
+          } else if (key === ' ') {
+            t.destFolder = destFolders[t.destCursor] || '';
+          } else if (key === 'Enter') {
+            t.destFolder = destFolders[t.destCursor] || '';
+            if (!t.entries.some((e) => e.checked)) { t.panel = 'origin'; t.status = 'Marca archivos en ORIGEN con Espacio.'; }
+            else { t.step = 'confirm'; t.status = ''; }
+          }
         }
       }
       renderAll();
@@ -2996,6 +4044,39 @@
       runShellCommand(chip.dataset.run);
       termScreenEl.focus();
     });
+  });
+
+  // Product spotlight CTAs that jump straight to the live simulator
+  document.querySelectorAll('[data-sim-launch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cmd = btn.dataset.simLaunch;
+      if (!cmd) return;
+      const simSection = document.getElementById('simulador');
+      if (simSection) simSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      st.tui = null;
+      st.inputBuf = '';
+      runShellCommand(cmd);
+      termScreenEl.focus();
+    });
+  });
+
+  // VS Code Extension demo launchers (Tablero PRs / Explorador Fantasma)
+  document.querySelectorAll('[data-ext-launch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.extLaunch;
+      const simSection = document.getElementById('simulador');
+      if (simSection) simSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      st.activeFile = target === 'board' ? '__ext_board__' : '__ext_explorer__';
+      st.ext.fileIdx = 0;
+      st.ext.cursorLine = 6;
+      renderIDE();
+    });
+  });
+
+  // Status bar PR click opens Panel 2 Tablero PRs in the simulated VS Code editor
+  sbPrsEl?.addEventListener('click', () => {
+    st.activeFile = '__ext_board__';
+    renderIDE();
   });
 
   // On-screen keypad buttons

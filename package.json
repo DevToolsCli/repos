@@ -1,6 +1,6 @@
 {
   "name": "@devtoolscli/repos",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Multi-repo and branch/PR workflow CLI with compact Ink TUI and full non-TTY support",
   "license": "MIT",
   "type": "module",
@@ -38,12 +38,13 @@
   ],
   "scripts": {
     "dev": "bun run src/index.tsx",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p vscode-extension/tsconfig.json --noEmit",
     "test": "bun test",
-    "build": "bun run scripts/build.ts",
+    "build": "bun run scripts/build.ts && bun run build:vscode",
     "build:linux": "bun run scripts/build.ts --target=linux",
     "build:windows": "bun run scripts/build.ts --target=windows",
     "build:npm": "bun run scripts/build.ts --target=npm",
+    "build:vscode": "bun run vscode-extension/scripts/build.ts",
     "prepublishOnly": "bun run typecheck && bun run build:npm",
     "install:bin": "bun run scripts/install.ts",
     "uninstall:bin": "bun run scripts/install.ts --uninstall"

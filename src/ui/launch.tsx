@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Box, render, useApp, useStdout } from 'ink';
 import { PullConflictContext } from '../core/branch.ts';
+import { CopyOperationMode, ExecuteCopyResult, ResolvedCopyTarget } from '../core/copy.ts';
 import { gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
 import { triggerNxAutoInstall } from '../core/nx.ts';
 import { openRepoTerminal } from '../core/repos.ts';
@@ -11,12 +12,14 @@ import { CompactConfirm } from './components.tsx';
 import { BranchManager, BranchManagerExit } from './views/BranchManager.tsx';
 import { CommitFlowView, ConflictResolverView } from './views/CommitFlow.tsx';
 import { ConfigPanel } from './views/ConfigPanel.tsx';
+import { CopyExplorerView } from './views/CopyExplorerView.tsx';
 import { DoctorExit, DoctorView } from './views/DoctorView.tsx';
 import { FocusExplorer, FocusExplorerResult } from './views/FocusExplorer.tsx';
 import { InitWizard } from './views/InitWizard.tsx';
 import { PrHubView, PrInboxView, PrMetaPrompt, PrReturnedView, PrReviewView } from './views/PrViews.tsx';
 import { DashboardExitAction, RepoDashboard } from './views/RepoDashboard.tsx';
 import { SetupView, SetupWizardExit } from './views/SetupView.tsx';
+import { StaleBranchesView, StaleFilterMode } from './views/StaleBranchesView.tsx';
 import { ToBranchView, ToFlowExit } from './views/ToBranchView.tsx';
 
 const ENTER_ALT_SCREEN = '\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l';
@@ -170,13 +173,23 @@ export async function runRepoDashboard(ctx: WorkspaceContext): Promise<void> {
       await runConfigPanel(ctx);
       return;
     }
+    if (action.view === 'prune-branches') {
+      await runStaleBranchesCleanup(ctx, { allRepos: !ctx.repoDir });
+      return;
+    }
+    if (action.view === 'copy') {
+      await runCopyExplorer(ctx, { cwd: process.cwd() });
+      return;
+    }
     if (!ctx.repoDir || !ctx.repoName) return;
     if (action.view === 'branch') await runBranchManager(ctx, ctx.repoDir, ctx.repoName);
     else if (action.view === 'focus') {
       const b = gitOut(ctx.repoDir, ['branch', '--show-current']);
       if (b) await runFocusExplorer(ctx, ctx.repoDir, ctx.repoName, b);
     } else if (action.view === 'pr') await runPrHub(ctx, ctx.repoDir, ctx.repoName);
-    else if (action.view === 'doctor') await runDoctorView(ctx, ctx.repoDir);
+    else if (action.view === 'pr-br') {
+      await runStaleBranchesCleanup(ctx, { repoDir: ctx.repoDir, repoName: ctx.repoName });
+    } else if (action.view === 'doctor') await runDoctorView(ctx, ctx.repoDir);
   }
 }
 
@@ -297,6 +310,60 @@ export async function runPrReturned(ctx: WorkspaceContext, repoDir: string, repo
     <PrReturnedView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={done} />
   ));
   if (msg) console.log(msg);
+}
+
+export async function runStaleBranchesCleanup(
+  ctx: WorkspaceContext,
+  opts: {
+    repoDir?: string;
+    repoName?: string;
+    allRepos?: boolean;
+    initialFilter?: StaleFilterMode;
+    includeNoPr?: boolean;
+    noNetwork?: boolean;
+    noFetch?: boolean;
+  } = {}
+): Promise<void> {
+  const res = await runInk<{ deleted: unknown[]; message?: string } | undefined>((done) => (
+    <StaleBranchesView
+      ctx={ctx}
+      repoDir={opts.repoDir}
+      repoName={opts.repoName}
+      allRepos={opts.allRepos}
+      initialFilter={opts.initialFilter}
+      includeNoPr={opts.includeNoPr}
+      noNetwork={opts.noNetwork}
+      noFetch={opts.noFetch}
+      onDone={done}
+    />
+  ));
+  if (res?.message) console.log(res.message);
+}
+
+export async function runCopyExplorer(
+  ctx: WorkspaceContext,
+  opts: {
+    cwd: string;
+    initial?: ResolvedCopyTarget;
+    initialMode?: CopyOperationMode;
+    initialNewBranch?: string;
+    initialCommitMessage?: string;
+    noPush?: boolean;
+  }
+): Promise<void> {
+  const res = await runInk<{ result?: ExecuteCopyResult; message?: string } | undefined>((done) => (
+    <CopyExplorerView
+      ctx={ctx}
+      cwd={opts.cwd}
+      initial={opts.initial}
+      initialMode={opts.initialMode}
+      initialNewBranch={opts.initialNewBranch}
+      initialCommitMessage={opts.initialCommitMessage}
+      noPush={opts.noPush}
+      onDone={done}
+    />
+  ));
+  if (res?.message) console.log(res.message);
 }
 
 export async function runDoctorView(

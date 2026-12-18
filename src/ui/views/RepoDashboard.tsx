@@ -17,18 +17,115 @@ import {
   syncWorkRepos,
   updateCloudRegistryAsync,
 } from '../../core/repos.ts';
+import { consumeSelfUpdateNotice, runSelfUpdate } from '../../core/selfUpdate.ts';
+import { scanStaleBranchesAcrossWorkspaceAsync, StaleBranchCandidate } from '../../core/staleBranches.ts';
 import { applyIgnore, ensureInitializedState, listLocalRepos, setRepoVisible, updateWorkspace } from '../../core/state.ts';
 import { WorkspaceContext } from '../../core/types.ts';
 import { CompactConfirm, Divider, FooterBar, HeaderBar, sliceWindow, trunc, useViewport } from '../components.tsx';
+import { StaleBranchesView } from './StaleBranchesView.tsx';
 
 export type DashboardExitAction =
   | { type: 'exit' }
   | { type: 'terminal'; repo: string }
   | { type: 'pr-inbox'; repo: string }
-  | { type: 'subview'; view: 'init' | 'config' | 'branch' | 'focus' | 'pr' | 'doctor' };
+  | { type: 'subview'; view: 'init' | 'config' | 'branch' | 'focus' | 'pr' | 'pr-br' | 'prune-branches' | 'copy' | 'doctor' };
 
 type TabId = 'view' | 'download' | 'actions';
-type OverlayMode = 'none' | 'mass-sync-confirm' | 'clean-confirm' | 'busy' | 'log';
+type OverlayMode = 'none' | 'mass-sync-confirm' | 'clean-confirm' | 'stale-branches' | 'busy' | 'log';
+
+export type ActionCategoryId = 'sync' | 'update' | 'config' | 'repo';
+
+export interface ActionItem {
+  id: string;
+  label: string;
+  note: string;
+}
+
+export interface ActionCategory {
+  id: ActionCategoryId;
+  label: string;
+  mediumLabel: string;
+  shortLabel: string;
+  items: ActionItem[];
+}
+
+export function buildActionCategories(ctx: WorkspaceContext): ActionCategory[] {
+  const categories: ActionCategory[] = [
+    {
+      id: 'sync',
+      label: 'Sincronización',
+      mediumLabel: 'Sincronización',
+      shortLabel: 'Sync',
+      items: [
+        { id: 'sync', label: 'Sincronizar repos de trabajo', note: 'fetch --prune + pull --ff-only' },
+        { id: 'sync-all', label: '⚠ Sync masivo (TODAS las ramas)', note: 'Actualiza todas las ramas locales' },
+        { id: 'refresh', label: 'Reaplicar workspace (focus) y exclude', note: 'refresh + .git/info/exclude' },
+        { id: 'copy', label: 'Copiar / mover archivos entre repos o ramas', note: 'repos copy' },
+      ],
+    },
+    {
+      id: 'update',
+      label: 'Actualización e instalación',
+      mediumLabel: 'Actualizar/Instalar',
+      shortLabel: 'Act/Inst',
+      items: [
+        { id: 'select', label: 'Seleccionar / descargar repos de trabajo', note: 'Ir a pestaña [Descargar]' },
+        { id: 'update', label: 'Actualizar catálogo desde GitHub', note: `org: ${ctx.config.org || '(sin org)'}` },
+        { id: 'ext', label: 'Instalar extensiones recomendadas', note: '.vscode/extensions.json' },
+        { id: 'clean', label: 'Limpiar carpetas de repos eliminados', note: 'Borra carpetas fuera de trabajo' },
+        { id: 'prune-branches', label: 'Limpiar ramas locales sin remoto (pr br)', note: 'PR cerrados y sin PR' },
+        { id: 'upgrade', label: 'Actualizar CLI repos a última versión', note: 'repos upgrade' },
+      ],
+    },
+    {
+      id: 'config',
+      label: 'Configuración',
+      mediumLabel: 'Configuración',
+      shortLabel: 'Config',
+      items: [
+        { id: 'config', label: 'Configurar repos y ramas (repos config)', note: 'root + sub-repos por rama' },
+        { id: 'init', label: 'Configurar org / repo de unificación', note: 'Enlazar, standalone o init root' },
+        { id: 'open', label: 'Abrir workspace en editor', note: ctx.config.workspaceFile },
+        { id: 'docs', label: 'Generar guía CLI_CONFIG_GUIDE.md', note: 'repos docs' },
+      ],
+    },
+  ];
+  if (ctx.repoDir) {
+    categories.push({
+      id: 'repo',
+      label: 'Repo actual',
+      mediumLabel: 'Repo',
+      shortLabel: 'Repo',
+      items: [
+        { id: 'sub:branch', label: `Ramas de ${ctx.repoName}`, note: 'repos branch' },
+        { id: 'sub:focus', label: `Enfocar carpeta en ${ctx.repoName}`, note: 'repos focus' },
+        { id: 'sub:pr', label: `Pull Requests de ${ctx.repoName}`, note: 'repos pr' },
+        { id: 'sub:pr-br', label: `Limpiar ramas sin remoto de ${ctx.repoName}`, note: 'repos pr br' },
+        { id: 'sub:doctor', label: `Diagnóstico de ${ctx.repoName}`, note: 'repos doctor' },
+      ],
+    });
+  }
+  return categories;
+}
+
+export function navigateDashboardHorizontal(
+  tab: TabId,
+  actCatIdx: number,
+  catCount: number,
+  dir: 'next' | 'prev'
+): { tab: TabId; actCatIdx: number } {
+  const safeCount = Math.max(1, catCount);
+  if (dir === 'next') {
+    if (tab === 'view') return { tab: 'download', actCatIdx: 0 };
+    if (tab === 'download') return { tab: 'actions', actCatIdx: 0 };
+    if (actCatIdx < safeCount - 1) return { tab: 'actions', actCatIdx: actCatIdx + 1 };
+    return { tab: 'view', actCatIdx: 0 };
+  }
+  if (tab === 'view') return { tab: 'actions', actCatIdx: safeCount - 1 };
+  if (tab === 'download') return { tab: 'view', actCatIdx: 0 };
+  if (actCatIdx > 0) return { tab: 'actions', actCatIdx: actCatIdx - 1 };
+  return { tab: 'download', actCatIdx: 0 };
+}
 
 interface SelectItem {
   name: string;
@@ -63,16 +160,18 @@ export const RepoDashboard: React.FC<{
   const [selectCursor, setSelectCursor] = useState(0);
   const [selectFilter, setSelectFilter] = useState('');
 
-  // Tab 3: Acciones
+  // Tab 3: Acciones (sub-pestañas por categoría)
+  const [actCatIdx, setActCatIdx] = useState(0);
   const [actCursor, setActCursor] = useState(0);
 
   // Shared overlays (busy progress + scrollable result log + clean targets)
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(() => consumeSelfUpdateNotice() || '');
   const [busyTitle, setBusyTitle] = useState('');
   const [logTitle, setLogTitle] = useState('');
   const [logLines, setLogLines] = useState<string[]>([]);
   const [logScroll, setLogScroll] = useState(0);
   const [cleanTargets, setCleanTargets] = useState<Array<{ name: string; reason: string }>>([]);
+  const [stalePromptCandidates, setStalePromptCandidates] = useState<StaleBranchCandidate[]>([]);
 
   const { cols, listRows } = useViewport(6);
 
@@ -116,10 +215,25 @@ export const RepoDashboard: React.FC<{
       if (!alive) return;
       setRows(getRepoDashboardRows(ctx));
     });
+    if (initialMode === 'menu' && process.env.REPOS_NO_STALE_SCAN !== '1') {
+      scanStaleBranchesAcrossWorkspaceAsync(ctx, {
+        allRepos: !ctx.repoDir,
+        includeNoPr: false,
+        fetchPrune: true,
+      })
+        .then((found) => {
+          if (!alive || found.length === 0) return;
+          setStalePromptCandidates(found);
+          setOverlay((cur) => (cur === 'none' ? 'stale-branches' : cur));
+        })
+        .catch(() => {
+          /* ignore background scan errors */
+        });
+    }
     return () => {
       alive = false;
     };
-  }, [ctx]);
+  }, [ctx, initialMode]);
 
   useEffect(() => {
     if (tab === 'download' && !catalogLoaded && !catalogLoading) {
@@ -137,30 +251,10 @@ export const RepoDashboard: React.FC<{
     return f ? selectItems.filter((i) => i.name.toLowerCase().includes(f)) : selectItems;
   }, [selectItems, selectFilter]);
 
-  const actionItems = useMemo(() => {
-    const list: Array<{ id: string; label: string; note: string }> = [
-      { id: 'select', label: 'Seleccionar / descargar repos de trabajo', note: 'Ir a pestaña [Descargar]' },
-      { id: 'sync', label: 'Sincronizar repos de trabajo', note: 'fetch --prune + pull --ff-only' },
-      { id: 'sync-all', label: '⚠ Sync masivo (TODAS las ramas)', note: 'Actualiza todas las ramas locales' },
-      { id: 'update', label: 'Actualizar catálogo desde GitHub', note: `org: ${ctx.config.org || '(sin org)'}` },
-      { id: 'clean', label: 'Limpiar carpetas de repos eliminados', note: 'Borra carpetas fuera de trabajo' },
-      { id: 'ext', label: 'Instalar extensiones recomendadas', note: '.vscode/extensions.json' },
-      { id: 'open', label: 'Abrir workspace en editor', note: ctx.config.workspaceFile },
-      { id: 'refresh', label: 'Reaplicar workspace (focus) y exclude', note: 'refresh + .git/info/exclude' },
-      { id: 'config', label: 'Configurar repos y ramas (repos config)', note: 'root + sub-repos por rama' },
-      { id: 'init', label: 'Configurar org / repo de unificación', note: 'Enlazar, standalone o init root' },
-      { id: 'docs', label: 'Generar guía CLI_CONFIG_GUIDE.md', note: 'repos docs' },
-    ];
-    if (ctx.repoDir) {
-      list.push(
-        { id: 'sub:branch', label: `Ramas de ${ctx.repoName}`, note: 'repos branch' },
-        { id: 'sub:focus', label: `Enfocar carpeta en ${ctx.repoName}`, note: 'repos focus' },
-        { id: 'sub:pr', label: `Pull Requests de ${ctx.repoName}`, note: 'repos pr' },
-        { id: 'sub:doctor', label: `Diagnóstico de ${ctx.repoName}`, note: 'repos doctor' }
-      );
-    }
-    return list;
-  }, [ctx]);
+  const actionCategories = useMemo(() => buildActionCategories(ctx), [ctx]);
+  const safeActCatIdx = Math.min(actCatIdx, Math.max(0, actionCategories.length - 1));
+  const activeActionCategory = actionCategories[safeActCatIdx] || actionCategories[0];
+  const activeActionItems = activeActionCategory ? activeActionCategory.items : [];
 
   const showResultLog = (title: string, lines: string[]) => {
     setLogTitle(title);
@@ -267,6 +361,40 @@ export const RepoDashboard: React.FC<{
       case 'clean':
         await triggerClean();
         return;
+      case 'prune-branches':
+        onExit({ type: 'subview', view: 'prune-branches' });
+        exit();
+        return;
+      case 'copy':
+        onExit({ type: 'subview', view: 'copy' });
+        exit();
+        return;
+      case 'upgrade': {
+        setBusyTitle('Comprobando actualizaciones de repos...');
+        setLogLines([]);
+        setOverlay('busy');
+        const res = await runSelfUpdate({ silent: false });
+        if (res.error) {
+          showResultLog('Actualización de repos', [`✖ ${res.error}`]);
+        } else if (res.skippedReason === 'dev-checkout') {
+          showResultLog('Actualización de repos', [
+            `ℹ repos v${res.currentVersion} corre desde código fuente local.`,
+            `  Ruta: ${res.targetPath}`,
+          ]);
+        } else if (res.skippedReason) {
+          showResultLog('Actualización de repos', [`ℹ Omitida (${res.skippedReason}).`]);
+        } else if (res.upToDate) {
+          showResultLog('Actualización de repos', [
+            `✓ repos v${res.currentVersion} ya está en la última versión.`,
+          ]);
+        } else {
+          showResultLog('Actualización de repos', [
+            `✓ repos actualizado (v${res.currentVersion} → v${res.latestVersion}) [${res.mode}].`,
+            '→ Cierra y vuelve a abrir repos para usar la nueva versión.',
+          ]);
+        }
+        return;
+      }
       case 'ext': {
         const res = installRecommendedExtensions(ctx);
         const lines = !res.found
@@ -314,8 +442,9 @@ export const RepoDashboard: React.FC<{
       case 'sub:branch':
       case 'sub:focus':
       case 'sub:pr':
+      case 'sub:pr-br':
       case 'sub:doctor':
-        onExit({ type: 'subview', view: id.slice(4) as 'branch' | 'focus' | 'pr' | 'doctor' });
+        onExit({ type: 'subview', view: id.slice(4) as 'branch' | 'focus' | 'pr' | 'pr-br' | 'doctor' });
         exit();
         return;
     }
@@ -379,16 +508,22 @@ export const RepoDashboard: React.FC<{
         return;
       }
 
-      // Natural tab navigation with ← / → (and Tab)
+      // Natural tab & action-category navigation with ← / → (and Tab)
       if (key.rightArrow || key.tab) {
         setViewFiltering(false);
-        setTab((t) => (t === 'view' ? 'download' : t === 'download' ? 'actions' : 'view'));
+        const next = navigateDashboardHorizontal(tab, safeActCatIdx, actionCategories.length, 'next');
+        setTab(next.tab);
+        setActCatIdx(next.actCatIdx);
+        setActCursor(0);
         setStatus('');
         return;
       }
       if (key.leftArrow) {
         setViewFiltering(false);
-        setTab((t) => (t === 'view' ? 'actions' : t === 'actions' ? 'download' : 'view'));
+        const prev = navigateDashboardHorizontal(tab, safeActCatIdx, actionCategories.length, 'prev');
+        setTab(prev.tab);
+        setActCatIdx(prev.actCatIdx);
+        setActCursor(0);
         setStatus('');
         return;
       }
@@ -531,7 +666,7 @@ export const RepoDashboard: React.FC<{
         return;
       }
 
-      // --- TAB 3: ACCIONES ---
+      // --- TAB 3: ACCIONES (por categorías) ---
       if (tab === 'actions') {
         if (key.escape || input === 'q' || input === 'Q') {
           onExit({ type: 'exit' });
@@ -543,12 +678,21 @@ export const RepoDashboard: React.FC<{
           return;
         }
         if (key.downArrow) {
-          setActCursor((c) => Math.min(actionItems.length - 1, c + 1));
+          setActCursor((c) => Math.min(Math.max(0, activeActionItems.length - 1), c + 1));
           return;
+        }
+        if (!key.ctrl && !key.meta && input >= '1' && input <= '9') {
+          const idx = Number(input) - 1;
+          if (idx < actionCategories.length) {
+            setActCatIdx(idx);
+            setActCursor(0);
+            setStatus('');
+            return;
+          }
         }
         if (input === 's') { setTab('download'); return; }
         if (key.return) {
-          const act = actionItems[Math.min(actCursor, actionItems.length - 1)];
+          const act = activeActionItems[Math.min(actCursor, Math.max(0, activeActionItems.length - 1))];
           if (act) runActionById(act.id);
         }
       }
@@ -619,6 +763,25 @@ export const RepoDashboard: React.FC<{
             return;
           }
           runMassSync();
+        }}
+      />
+    );
+  }
+
+  if (overlay === 'stale-branches') {
+    return (
+      <StaleBranchesView
+        ctx={ctx}
+        embedded
+        initialCandidates={stalePromptCandidates}
+        includeNoPr={false}
+        title={`⚠ ${stalePromptCandidates.length} rama(s) locales con PR cerrado y sin remoto`}
+        subtitle="Estas ramas ya no tienen origen y su PR fue cerrado/merged. ¿Deseas borrarlas?"
+        onDone={(res) => {
+          reloadRows();
+          if (res?.message) setStatus(res.message);
+          setStalePromptCandidates([]);
+          setOverlay('none');
         }}
       />
     );
@@ -793,12 +956,27 @@ export const RepoDashboard: React.FC<{
     );
   }
 
-  // ---------- TAB 3: ACCIONES ----------
-  const safeAct = Math.min(actCursor, Math.max(0, actionItems.length - 1));
-  const winAct = sliceWindow(actionItems, safeAct, listRows);
+  // ---------- TAB 3: ACCIONES (sub-pestañas por categoría) ----------
+  const safeAct = Math.min(actCursor, Math.max(0, activeActionItems.length - 1));
+  const winAct = sliceWindow(activeActionItems, safeAct, Math.max(3, listRows - 1));
+  const fullBarLen = actionCategories.reduce((acc, c, i) => acc + `${i + 1}:${c.label}`.length + 2, 2);
+  const medBarLen = actionCategories.reduce((acc, c, i) => acc + `${i + 1}:${c.mediumLabel}`.length + 2, 2);
+  const pickCatLabel = (c: ActionCategory) =>
+    cols >= fullBarLen ? c.label : cols >= medBarLen ? c.mediumLabel : c.shortLabel;
   return (
     <Box flexDirection="column">
       <TabHeader />
+      <Box gap={2} overflow="hidden">
+        {actionCategories.map((cat, idx) => {
+          const active = idx === safeActCatIdx;
+          const text = `${idx + 1}:${pickCatLabel(cat)}`;
+          return (
+            <Text key={cat.id} bold={active} color={active ? 'cyan' : undefined} dimColor={!active} wrap="truncate">
+              {active ? `[${text}]` : text}
+            </Text>
+          );
+        })}
+      </Box>
       {winAct.moreAbove > 0 ? <Text dimColor>  ↑ {winAct.moreAbove} más</Text> : null}
       {winAct.visible.map((a, idx) => {
         const sel = winAct.start + idx === safeAct;
@@ -811,7 +989,10 @@ export const RepoDashboard: React.FC<{
       })}
       {winAct.moreBelow > 0 ? <Text dimColor>  ↓ {winAct.moreBelow} más</Text> : null}
       <Divider />
-      <FooterBar status={status} hint="↑↓ mover · enter ejecutar · ←→ pestaña · q/esc salir" />
+      <FooterBar
+        status={status}
+        hint={`↑↓ mover · enter ejecutar · ←→/1-${actionCategories.length} categoría/pestaña · q/esc salir`}
+      />
     </Box>
   );
 };

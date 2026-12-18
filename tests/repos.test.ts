@@ -11,6 +11,35 @@ import {
   toggleFocusPin,
 } from '../src/core/branch.ts';
 import { parseOrgFromRemoteUrl, resolveWorkspaceContext } from '../src/core/config.ts';
+import {
+  compareSemver,
+  consumeSelfUpdateNotice,
+  detectInstallInfo,
+  isNewerVersion,
+  runSelfUpdate,
+  shouldCheckForUpdate,
+  validateBinaryHeader,
+  validateVsixHeader,
+} from '../src/core/selfUpdate.ts';
+import {
+  analyzeFileDiff,
+  buildGitHubSuggestionBlock,
+  classifyCommitFiles,
+  detectInfrastructure,
+  findBrokenReferencesForFile,
+  highlightCodeLine,
+} from '../vscode-extension/src/diffAnalyzer.ts';
+import {
+  buildCircuitGraphLayout,
+  buildCircuitTracePath,
+} from '../vscode-extension/src/circuitGraph.ts';
+import { savePrCacheEntry } from '../src/core/prs.ts';
+import { listBranchFolders, parseCopyCliArgs } from '../src/core/copy.ts';
+import {
+  deleteStaleBranches,
+  scanStaleBranchesInRepoAsync,
+} from '../src/core/staleBranches.ts';
+import { buildActionCategories, navigateDashboardHorizontal } from '../src/ui/views/RepoDashboard.tsx';
 
 const ROOT_DIR = path.resolve(import.meta.dir, '..');
 const BIN_PATH = path.join(ROOT_DIR, 'dist', process.platform === 'win32' ? 'repos.exe' : 'repos');
@@ -92,6 +121,584 @@ describe('core utilities', () => {
       kind: 'missing_type',
       rawText: 'sin tipo',
     });
+  });
+
+  test('buildActionCategories divides Actions into sync, update, config and optional repo tabs without losing actions', () => {
+    const baseCtx = resolveWorkspaceContext({ cwd: tmpBase, orgOverride: 'test-org' });
+    const withoutRepo = buildActionCategories({ ...baseCtx, repoDir: null, repoName: null });
+    expect(withoutRepo.map((c) => c.id)).toEqual(['sync', 'update', 'config']);
+    const flatWithout = withoutRepo.flatMap((c) => c.items.map((i) => i.id));
+    expect(new Set(flatWithout).size).toBe(flatWithout.length);
+    expect(flatWithout.sort()).toEqual([
+      'clean',
+      'config',
+      'copy',
+      'docs',
+      'ext',
+      'init',
+      'open',
+      'prune-branches',
+      'refresh',
+      'select',
+      'sync',
+      'sync-all',
+      'update',
+      'upgrade',
+    ]);
+
+    const withRepo = buildActionCategories({ ...baseCtx, repoDir: '/tmp/frontend-web', repoName: 'frontend-web' });
+    expect(withRepo.map((c) => c.id)).toEqual(['sync', 'update', 'config', 'repo']);
+    const repoTab = withRepo.find((c) => c.id === 'repo')!;
+    expect(repoTab.items.map((i) => i.id)).toEqual(['sub:branch', 'sub:focus', 'sub:pr', 'sub:pr-br', 'sub:doctor']);
+  });
+
+  test('navigateDashboardHorizontal cycles smoothly across main tabs and action category sub-tabs', () => {
+    // Forward loop with 4 categories
+    let state = navigateDashboardHorizontal('view', 0, 4, 'next');
+    expect(state).toEqual({ tab: 'download', actCatIdx: 0 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 4, 'next');
+    expect(state).toEqual({ tab: 'actions', actCatIdx: 0 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 4, 'next');
+    expect(state).toEqual({ tab: 'actions', actCatIdx: 1 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 4, 'next');
+    expect(state).toEqual({ tab: 'actions', actCatIdx: 2 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 4, 'next');
+    expect(state).toEqual({ tab: 'actions', actCatIdx: 3 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 4, 'next');
+    expect(state).toEqual({ tab: 'view', actCatIdx: 0 });
+
+    // Backward loop with 3 categories
+    state = navigateDashboardHorizontal('view', 0, 3, 'prev');
+    expect(state).toEqual({ tab: 'actions', actCatIdx: 2 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 3, 'prev');
+    expect(state).toEqual({ tab: 'actions', actCatIdx: 1 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 3, 'prev');
+    expect(state).toEqual({ tab: 'actions', actCatIdx: 0 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 3, 'prev');
+    expect(state).toEqual({ tab: 'download', actCatIdx: 0 });
+    state = navigateDashboardHorizontal(state.tab, state.actCatIdx, 3, 'prev');
+    expect(state).toEqual({ tab: 'view', actCatIdx: 0 });
+  });
+
+  test('self-update semver, binary header validation, and install mode detection work accurately', () => {
+    expect(compareSemver('v2.2.0', '2.1.0')).toBe(1);
+    expect(compareSemver('2.1.0', '2.1.0-dev')).toBe(1);
+    expect(compareSemver('2.1.0', 'v2.1.0')).toBe(0);
+    expect(compareSemver('2.0.9', '2.1.0')).toBe(-1);
+    expect(isNewerVersion('v2.1.1', '2.1.0')).toBe(true);
+    expect(isNewerVersion('v2.1.0', '2.1.0')).toBe(false);
+
+    const fakeElf = new Uint8Array(2048);
+    fakeElf.set([0x7f, 0x45, 0x4c, 0x46]);
+    expect(validateBinaryHeader(fakeElf, 'linux')).toBe(true);
+    expect(validateBinaryHeader(fakeElf, 'win32')).toBe(false);
+
+    const fakePe = new Uint8Array(2048);
+    fakePe.set([0x4d, 0x5a]);
+    expect(validateBinaryHeader(fakePe, 'win32')).toBe(true);
+    expect(validateBinaryHeader(fakePe, 'linux')).toBe(false);
+
+    const htmlErr = new TextEncoder().encode('<html>404 Not Found</html>'.repeat(60));
+    expect(validateBinaryHeader(htmlErr, 'linux')).toBe(false);
+
+    // Local dist binary inside source repo must be detected as dev checkout
+    const devInfo = detectInstallInfo({
+      execPath: BIN_PATH,
+      scriptArg: '/$bunfs/root/repos',
+      platform: 'linux',
+      arch: 'x64',
+      version: '2.1.0',
+    });
+    expect(devInfo.mode).toBe('dev');
+
+    // Standalone installed binary outside source repo is updatable
+    const installedBin = path.join(tmpBase, 'installed-bin', 'repos');
+    fs.mkdirSync(path.dirname(installedBin), { recursive: true });
+    fs.writeFileSync(installedBin, fakeElf);
+    const binInfo = detectInstallInfo({
+      execPath: installedBin,
+      scriptArg: '/$bunfs/root/repos',
+      platform: 'linux',
+      arch: 'x64',
+      version: '2.1.0',
+    });
+    expect(binInfo.mode).toBe('binary');
+    expect(binInfo.assetName).toBe('repos');
+  });
+
+  test('runSelfUpdate downloads, validates, atomically replaces binary, respects cooldown and exposes one-time notice', async () => {
+    const prevDataDir = process.env.REPOS_DATA_DIR;
+    const updateDataDir = path.join(tmpBase, 'self-update-data');
+    process.env.REPOS_DATA_DIR = updateDataDir;
+
+    const fakeNewElf = new Uint8Array(4096);
+    fakeNewElf.set([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00]);
+    fakeNewElf.set(new TextEncoder().encode('REPOS_NEW_BINARY_2_9_0'), 16);
+
+    const fakeOldElf = new Uint8Array(2048);
+    fakeOldElf.set([0x7f, 0x45, 0x4c, 0x46]);
+    fakeOldElf.set(new TextEncoder().encode('REPOS_OLD_BINARY_2_1_0'), 16);
+
+    let serveCorrupt = false;
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === '/DevToolsCli/repos/releases/latest') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: '/DevToolsCli/repos/releases/tag/v2.9.0' },
+          });
+        }
+        if (url.pathname === '/DevToolsCli/repos/releases/download/v2.9.0/repos') {
+          if (serveCorrupt) {
+            return new Response('<html>broken gateway</html>'.repeat(80), { status: 200 });
+          }
+          return new Response(fakeNewElf, { status: 200 });
+        }
+        return new Response('Not found', { status: 404 });
+      },
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      const binDir = path.join(tmpBase, 'mock-user-bin');
+      fs.mkdirSync(binDir, { recursive: true });
+      const targetBin = path.join(binDir, 'repos');
+      fs.writeFileSync(targetBin, fakeOldElf);
+      fs.chmodSync(targetBin, 0o755);
+
+      // 1. Corrupted download must be rejected without touching the existing binary
+      serveCorrupt = true;
+      const badRes = await runSelfUpdate({
+        silent: true,
+        currentVersion: '2.1.0',
+        baseUrl,
+        apiBaseUrl: baseUrl,
+        platform: 'linux',
+        installInfo: { mode: 'binary', targetPath: targetBin, assetName: 'repos' },
+      });
+      expect(badRes.updated).toBe(false);
+      expect(badRes.error).toContain('binario ejecutable');
+      expect(fs.readFileSync(targetBin).includes(Buffer.from('REPOS_OLD_BINARY_2_1_0'))).toBe(true);
+
+      // 2. Valid ELF download replaces binary atomically and sets cooldown + one-time discreet notice
+      serveCorrupt = false;
+      const okRes = await runSelfUpdate({
+        silent: true,
+        skipVsCodeExtension: true,
+        currentVersion: '2.1.0',
+        baseUrl,
+        apiBaseUrl: baseUrl,
+        platform: 'linux',
+        installInfo: { mode: 'binary', targetPath: targetBin, assetName: 'repos' },
+      });
+      expect(okRes.updated).toBe(true);
+      expect(okRes.latestVersion).toBe('2.9.0');
+      expect(fs.readFileSync(targetBin).includes(Buffer.from('REPOS_NEW_BINARY_2_9_0'))).toBe(true);
+      expect(shouldCheckForUpdate(Date.now(), 60_000)).toBe(false);
+
+      // Discreet notice shown once when running the upgraded version, then consumed
+      const notice1 = consumeSelfUpdateNotice('2.9.0');
+      expect(notice1).toContain('v2.1.0 → v2.9.0');
+      const notice2 = consumeSelfUpdateNotice('2.9.0');
+      expect(notice2).toBeNull();
+
+      // 3. Running again on 2.9.0 reports up-to-date
+      const upToDateRes = await runSelfUpdate({
+        silent: false,
+        currentVersion: '2.9.0',
+        baseUrl,
+        apiBaseUrl: baseUrl,
+        platform: 'linux',
+        installInfo: { mode: 'binary', targetPath: targetBin, assetName: 'repos' },
+      });
+      expect(upToDateRes.upToDate).toBe(true);
+      expect(upToDateRes.updated).toBe(false);
+
+      // 4. Compiled CLI `repos upgrade --check --json` works against mock server & skips overwriting dev checkout
+      const runReposAsync = async (args: string[], envExtra: Record<string, string>) => {
+        const proc = Bun.spawn([BIN_PATH, ...args], {
+          cwd: tmpBase,
+          stdout: 'pipe',
+          stderr: 'pipe',
+          env: { ...process.env, REPOS_DATA_DIR: updateDataDir, ...envExtra },
+        });
+        const [stdout, stderr, status] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        return { stdout, stderr, status };
+      };
+
+      const checkOut = await runReposAsync(['upgrade', '--check', '--json'], {
+        REPOS_UPDATE_BASE_URL: baseUrl,
+        REPOS_UPDATE_API_BASE_URL: baseUrl,
+      });
+      expect(checkOut.status).toBe(0);
+      const parsedCheck = JSON.parse(checkOut.stdout);
+      expect(parsedCheck.ok).toBe(true);
+      expect(parsedCheck.data.latestVersion).toBe('2.9.0');
+      expect(parsedCheck.data.mode).toBe('dev');
+
+      const devSkipOut = await runReposAsync(['upgrade', '--json'], {
+        REPOS_UPDATE_BASE_URL: baseUrl,
+        REPOS_UPDATE_API_BASE_URL: baseUrl,
+      });
+      expect(devSkipOut.status).toBe(0);
+      expect(JSON.parse(devSkipOut.stdout).data.skippedReason).toBe('dev-checkout');
+    } finally {
+      server.stop(true);
+      if (prevDataDir === undefined) delete process.env.REPOS_DATA_DIR;
+      else process.env.REPOS_DATA_DIR = prevDataDir;
+    }
+  });
+
+  test('staleBranches scans PR-closed/merged and no-PR orphan branches, deletes safely, and works via repos pr br', async () => {
+    const baseDir = path.join(tmpBase, 'stale-branches-case');
+    fs.mkdirSync(baseDir, { recursive: true });
+    const { work } = initBareAndClone(baseDir, 'demo-app');
+    const ctx = resolveWorkspaceContext({ cwd: work, orgOverride: 'acme-org' });
+
+    // 1. Branch pushed to origin, then deleted on origin (MERGED PR)
+    run('git', ['checkout', '-b', 'feat/merged-pr'], work);
+    fs.writeFileSync(path.join(work, 'a.txt'), 'a\n');
+    run('git', ['add', '-A'], work);
+    run('git', ['commit', '-m', 'feat/merged'], work);
+    run('git', ['push', '-u', 'origin', 'feat/merged-pr'], work);
+    run('git', ['push', 'origin', '--delete', 'feat/merged-pr'], work);
+
+    // 2. Branch pushed to origin, then deleted on origin (CLOSED PR)
+    run('git', ['checkout', 'main'], work);
+    run('git', ['checkout', '-b', 'fix/closed-pr'], work);
+    fs.writeFileSync(path.join(work, 'b.txt'), 'b\n');
+    run('git', ['add', '-A'], work);
+    run('git', ['commit', '-m', 'fix/closed'], work);
+    run('git', ['push', '-u', 'origin', 'fix/closed-pr'], work);
+    run('git', ['push', 'origin', '--delete', 'fix/closed-pr'], work);
+
+    // 3. Branch pushed to origin and STILL exists on origin (must NOT be flagged)
+    run('git', ['checkout', 'main'], work);
+    run('git', ['checkout', '-b', 'feat/active-remote'], work);
+    run('git', ['push', '-u', 'origin', 'feat/active-remote'], work);
+
+    // 4. Branch without remote but with OPEN PR (must NOT be flagged)
+    run('git', ['checkout', 'main'], work);
+    run('git', ['checkout', '-b', 'feat/open-pr-local'], work);
+
+    // 5. Local-only branch without remote AND without PR
+    run('git', ['checkout', 'main'], work);
+    run('git', ['checkout', '-b', 'wip/no-pr-orphan'], work);
+
+    // Switch onto feat/merged-pr (clean) to verify auto-switch to main during deletion
+    run('git', ['checkout', 'feat/merged-pr'], work);
+
+    // Prune origin refs locally
+    run('git', ['fetch', '--prune', 'origin'], work);
+
+    const prMap = {
+      'feat/merged-pr': { number: 101, title: 'Merged feature', state: 'MERGED' as const },
+      'fix/closed-pr': { number: 102, title: 'Closed fix', state: 'CLOSED' as const },
+      'feat/open-pr-local': { number: 103, title: 'Still open', state: 'OPEN' as const },
+    };
+
+    // Startup mode (includeNoPr: false) -> ONLY PR-closed/merged branches without remote
+    const startupOnly = await scanStaleBranchesInRepoAsync(ctx, work, 'demo-app', {
+      fetchPrune: false,
+      includeNoPr: false,
+      noNetwork: true,
+      prLookupOverride: prMap,
+    });
+    expect(startupOnly.map((c) => `${c.branch}:${c.kind}`)).toEqual([
+      'feat/merged-pr:pr-merged',
+      'fix/closed-pr:pr-closed',
+    ]);
+    expect(startupOnly[0].upstreamGone).toBe(true);
+    expect(startupOnly[0].current).toBe(true);
+
+    // Full mode (`repos pr br`, includeNoPr: true) -> PR-closed/merged + no-PR orphan
+    const allStale = await scanStaleBranchesInRepoAsync(ctx, work, 'demo-app', {
+      fetchPrune: false,
+      includeNoPr: true,
+      noNetwork: true,
+      prLookupOverride: prMap,
+    });
+    expect(allStale.map((c) => `${c.branch}:${c.kind}`)).toEqual([
+      'feat/merged-pr:pr-merged',
+      'fix/closed-pr:pr-closed',
+      'wip/no-pr-orphan:no-pr',
+    ]);
+
+    // Dirty current branch protection: refuse deleting current branch if it has uncommitted edits
+    fs.writeFileSync(path.join(work, 'dirty.tmp'), 'unsaved\n');
+    const blockedRes = deleteStaleBranches(ctx, [startupOnly[0]]);
+    expect(blockedRes[0].ok).toBe(false);
+    expect(blockedRes[0].error).toContain('sin guardar');
+    fs.unlinkSync(path.join(work, 'dirty.tmp'));
+
+    // Save PR cache entries so `repos pr br --no-network` CLI sees PR states offline
+    savePrCacheEntry(work, 'feat/merged-pr', { id: 101, state: 'MERGED', title: 'Merged feature' });
+    savePrCacheEntry(work, 'fix/closed-pr', { id: 102, state: 'CLOSED', title: 'Closed fix' });
+    savePrCacheEntry(work, 'feat/open-pr-local', { id: 103, state: 'OPEN', title: 'Still open' });
+
+    // CLI `repos pr br --no-network --list --json` lists all 3 candidates without deleting
+    const listOut = runRepos(['pr', 'br', '--no-network', '--list', '--json'], work, { REPOS_SKIP_SETUP: '1' });
+    expect(listOut.status).toBe(0);
+    const listData = JSON.parse(listOut.stdout);
+    expect(listData.ok).toBe(true);
+    expect(listData.data.candidates.map((c: { branch: string }) => c.branch)).toEqual([
+      'feat/merged-pr',
+      'fix/closed-pr',
+      'wip/no-pr-orphan',
+    ]);
+    expect(listData.data.deleted).toEqual([]);
+
+    // CLI `repos pr br --no-network -y --json` deletes ONLY PR-closed/merged by default (keeps no-PR safe)
+    const delPrOut = runRepos(['pr', 'br', '--no-network', '-y', '--json'], work, { REPOS_SKIP_SETUP: '1' });
+    expect(delPrOut.status).toBe(0);
+    const delPrData = JSON.parse(delPrOut.stdout);
+    expect(delPrData.ok).toBe(true);
+    expect(delPrData.data.deleted.map((d: { branch: string; ok: boolean }) => `${d.branch}:${d.ok}`)).toEqual([
+      'feat/merged-pr:true',
+      'fix/closed-pr:true',
+    ]);
+    // Automatically switched from feat/merged-pr to main before deleting!
+    expect(run('git', ['branch', '--show-current'], work).stdout.trim()).toBe('main');
+
+    // CLI `repos pr br --no-network --without-pr -y --json` deletes remaining no-PR orphan branch
+    const delNoPrOut = runRepos(['pr', 'br', '--no-network', '--without-pr', '-y', '--json'], work, { REPOS_SKIP_SETUP: '1' });
+    expect(delNoPrOut.status).toBe(0);
+    const delNoPrData = JSON.parse(delNoPrOut.stdout);
+    expect(delNoPrData.data.deleted.map((d: { branch: string; ok: boolean }) => `${d.branch}:${d.ok}`)).toEqual([
+      'wip/no-pr-orphan:true',
+    ]);
+
+    // Active remote branch and main remain completely untouched
+    const remainingBranches = run('git', ['branch', '--format=%(refname:short)'], work)
+      .stdout.split(/\r?\n/)
+      .filter(Boolean)
+      .sort();
+    expect(remainingBranches).toEqual(['feat/active-remote', 'feat/open-pr-local', 'main']);
+  });
+
+  test('repos copy supports copying/moving files & folders across repos/branches (new branch and direct main) with commit + push', () => {
+    expect(parseCopyCliArgs(['src/utils', 'to', 'api-gateway:develop/shared'])).toEqual({
+      originArg: 'src/utils',
+      destArg: 'api-gateway:develop/shared',
+    });
+    expect(parseCopyCliArgs(['a.ts', 'target-repo'])).toEqual({
+      originArg: 'a.ts',
+      destArg: 'target-repo',
+    });
+    expect(parseCopyCliArgs([])).toEqual({});
+
+    // Create a Mode A workspace with two sibling sub-repos: source-repo and target-repo
+    const wsDir = path.join(tmpBase, 'copy-ws');
+    fs.mkdirSync(wsDir, { recursive: true });
+    run('git', ['init', '-b', 'main'], wsDir);
+    fs.writeFileSync(
+      path.join(wsDir, 'repos.config.json'),
+      JSON.stringify({ org: 'acme-org', workspaceFile: 'acme.code-workspace' }, null, 2)
+    );
+
+    const { work: srcRepo } = initBareAndClone(wsDir, 'source-repo');
+    const { bare: dstBare, work: dstRepo } = initBareAndClone(wsDir, 'target-repo');
+
+    // Create folders & files in source-repo
+    fs.mkdirSync(path.join(srcRepo, 'src', 'utils'), { recursive: true });
+    fs.writeFileSync(path.join(srcRepo, 'src', 'utils', 'math.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+    fs.writeFileSync(path.join(srcRepo, 'src', 'move-me.ts'), 'export const moved = true;\n');
+    run('git', ['add', '-A'], srcRepo);
+    run('git', ['commit', '-m', 'feat/add utils and move-me'], srcRepo);
+    run('git', ['push', 'origin', 'main'], srcRepo);
+
+    // Create a non-checked-out branch `develop` with a folder `packages/core` in target-repo to test git-tree browsing
+    run('git', ['checkout', '-b', 'develop'], dstRepo);
+    fs.mkdirSync(path.join(dstRepo, 'packages', 'core'), { recursive: true });
+    fs.writeFileSync(path.join(dstRepo, 'packages', 'core', 'keep.txt'), 'ok\n');
+    run('git', ['add', '-A'], dstRepo);
+    run('git', ['commit', '-m', 'chore/dev folder'], dstRepo);
+    run('git', ['push', '-u', 'origin', 'develop'], dstRepo);
+    run('git', ['checkout', 'main'], dstRepo);
+
+    // listBranchFolders must inspect `develop` tree WITHOUT switching target-repo off `main`
+    const devFolders = listBranchFolders(dstRepo, 'develop', '');
+    expect(devFolders.map((f) => f.relPath)).toContain('packages');
+    expect(listBranchFolders(dstRepo, 'develop', 'packages').map((f) => f.relPath)).toEqual(['packages/core']);
+    expect(run('git', ['branch', '--show-current'], dstRepo).stdout.trim()).toBe('main');
+
+    // 1. Copy folder `src/utils` into target-repo on a NEW branch `feat/import-utils` under `shared`
+    const copyNewOut = runRepos(
+      ['copy', 'src/utils', 'to', 'target-repo:main/shared', '--new-branch', 'feat/import-utils', '-y', '--json'],
+      srcRepo,
+      { REPOS_SKIP_SETUP: '1' }
+    );
+    expect(copyNewOut.status).toBe(0);
+    const copyNew = JSON.parse(copyNewOut.stdout);
+    expect(copyNew.ok).toBe(true);
+    expect(copyNew.data.targetBranch).toBe('feat/import-utils');
+    expect(copyNew.data.createdNewBranch).toBe(true);
+    expect(copyNew.data.pushed).toBe(true);
+    expect(copyNew.data.copiedFiles).toEqual(['shared/utils/math.ts']);
+
+    // Verify commit exists on bare remote `feat/import-utils` while target-repo stays on `main`
+    const remoteShow = run('git', ['show', 'refs/heads/feat/import-utils:shared/utils/math.ts'], dstBare);
+    expect(remoteShow.status).toBe(0);
+    expect(remoteShow.stdout).toContain('export const add');
+    expect(run('git', ['branch', '--show-current'], dstRepo).stdout.trim()).toBe('main');
+
+    // 2. Copy single file directly onto target-repo `main` under `docs`
+    const copyMainOut = runRepos(
+      ['copy', 'src/utils/math.ts', 'to', 'target-repo:main/docs', '--direct', '-y', '--json'],
+      srcRepo,
+      { REPOS_SKIP_SETUP: '1' }
+    );
+    expect(copyMainOut.status).toBe(0);
+    const copyMain = JSON.parse(copyMainOut.stdout);
+    expect(copyMain.ok).toBe(true);
+    expect(copyMain.data.targetBranch).toBe('main');
+    expect(copyMain.data.pushed).toBe(true);
+    expect(copyMain.data.localSynced).toBe(true);
+    expect(fs.existsSync(path.join(dstRepo, 'docs', 'math.ts'))).toBe(true);
+
+    // 3. Move `src/move-me.ts` to target-repo `develop/packages/core` while keeping unrelated WIP untouched in source-repo
+    fs.writeFileSync(path.join(srcRepo, 'unrelated-wip.txt'), 'keep me\n');
+    const moveOut = runRepos(
+      ['copy', 'src/move-me.ts', 'to', 'target-repo:develop/packages/core', '--move', '--direct', '-y', '--json'],
+      srcRepo,
+      { REPOS_SKIP_SETUP: '1' }
+    );
+    expect(moveOut.status).toBe(0);
+    const moved = JSON.parse(moveOut.stdout);
+    expect(moved.ok).toBe(true);
+    expect(moved.data.mode).toBe('move');
+    expect(moved.data.pushed).toBe(true);
+    expect(moved.data.removedSources.length).toBe(1);
+    expect(moved.data.sourceCommitted).toBe(true);
+    expect(fs.existsSync(path.join(srcRepo, 'src', 'move-me.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(srcRepo, 'unrelated-wip.txt'))).toBe(true);
+    expect(run('git', ['show', 'refs/heads/develop:packages/core/move-me.ts'], dstBare).stdout).toContain('moved = true');
+  });
+
+  test('VS Code extension diffAnalyzer classifies new/deleted + infra, >90% rewrite, <50% ghost hunks, and circuitGraph lays out traces', () => {
+    // 1. Infrastructure detection
+    expect(detectInfrastructure('.github/workflows/release.yml').isInfrastructure).toBe(true);
+    expect(detectInfrastructure('Dockerfile.prod').isInfrastructure).toBe(true);
+    expect(detectInfrastructure('package.json').isInfrastructure).toBe(true);
+    expect(detectInfrastructure('src/components/Button.tsx').isInfrastructure).toBe(false);
+
+    // 2. Commit classification: pure new-files commit stands out clearly
+    const onlyAddedCls = classifyCommitFiles([
+      { path: 'src/a.ts', status: 'added', isInfrastructure: false },
+      { path: 'src/b.ts', status: 'added', isInfrastructure: false },
+    ]);
+    expect(onlyAddedCls.onlyAdded).toBe(true);
+    expect(onlyAddedCls.badgeKind).toBe('only-added');
+    expect(onlyAddedCls.badgeText).toBe('+2 nuevos');
+
+    // 3. New infrastructure file
+    const addedInfra = analyzeFileDiff({
+      filePath: 'Dockerfile',
+      status: 'added',
+      rawPatch: '@@ -0,0 +1,2 @@\n+FROM node:20\n+CMD ["node"]',
+      newContent: 'FROM node:20\nCMD ["node"]',
+    });
+    expect(addedInfra.kind).toBe('added');
+    expect(addedInfra.infra.isInfrastructure).toBe(true);
+    expect(addedInfra.fileSuggestedComments.some((c) => c.tone === 'infra')).toBe(true);
+
+    // 4. Deleted file
+    const deletedRes = analyzeFileDiff({
+      filePath: 'src/legacy.ts',
+      status: 'deleted',
+      rawPatch: '@@ -1,2 +0,0 @@\n-old1\n-old2',
+      oldContent: 'old1\nold2',
+    });
+    expect(deletedRes.kind).toBe('deleted');
+    expect(deletedRes.deletions).toBe(2);
+
+    // 5. >90% rewrite triggers part-by-part section breakdown
+    const oldBig = Array.from({ length: 20 }, (_, i) => `const old_${i} = ${i};`).join('\n');
+    const newBig = [
+      'import fs from "node:fs";',
+      'export function alpha() {',
+      ...Array.from({ length: 8 }, (_, i) => `  return ${i};`),
+      '}',
+      'export function beta() {',
+      ...Array.from({ length: 8 }, (_, i) => `  return ${i + 10};`),
+      '}',
+    ].join('\n');
+    const rewritePatch = `@@ -1,20 +1,20 @@\n${oldBig.split('\n').map((l) => `-${l}`).join('\n')}\n${newBig.split('\n').map((l) => `+${l}`).join('\n')}`;
+    const rewriteRes = analyzeFileDiff({
+      filePath: 'src/service.ts',
+      status: 'modified',
+      rawPatch: rewritePatch,
+      oldContent: oldBig,
+      newContent: newBig,
+    });
+    expect(rewriteRes.kind).toBe('rewritten-90');
+    expect(rewriteRes.changePercent).toBeGreaterThanOrEqual(90);
+    expect(rewriteRes.sections.map((s) => s.title)).toContain('function alpha');
+    expect(rewriteRes.sections.map((s) => s.title)).toContain('function beta');
+
+    // 6. <50% surgical edit activates Ghost Popup mode with hunks & pre-generated comments
+    const oldSmall = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n');
+    const newSmallLines = oldSmall.split('\n');
+    newSmallLines[4] = 'line 5 updated';
+    newSmallLines[5] = 'line 6 updated';
+    const surgicalPatch = '@@ -4,4 +4,4 @@ function handleSubmit\n line 4\n-line 5\n-line 6\n+line 5 updated\n+line 6 updated\n line 7';
+    const surgicalRes = analyzeFileDiff({
+      filePath: 'src/form.ts',
+      status: 'modified',
+      rawPatch: surgicalPatch,
+      oldContent: oldSmall,
+      newContent: newSmallLines.join('\n'),
+    });
+    expect(surgicalRes.kind).toBe('surgical-under-50');
+    expect(surgicalRes.changePercent).toBeLessThan(50);
+    expect(surgicalRes.hunks.length).toBe(1);
+    expect(surgicalRes.hunks[0].removedLines).toEqual(['line 5', 'line 6']);
+    expect(surgicalRes.hunks[0].addedLines).toEqual(['line 5 updated', 'line 6 updated']);
+    expect(surgicalRes.hunks[0].anchorNewLine).toBe(5);
+    expect(surgicalRes.hunks[0].suggestedComments.length).toBeGreaterThanOrEqual(2);
+
+    // 7. Circuit graph lane layout & chamfered trace path
+    const layout = buildCircuitGraphLayout([
+      { sha: 'c3', shortSha: 'c3', parents: ['c2', 'c1b'], subject: 'merge', author: 'a', relativeDate: '1m', refs: ['HEAD -> main'], isHead: true, files: [], classification: onlyAddedCls },
+      { sha: 'c1b', shortSha: 'c1b', parents: ['c1'], subject: 'feat', author: 'a', relativeDate: '2m', refs: ['feat/x'], isHead: false, files: [], classification: onlyAddedCls },
+      { sha: 'c2', shortSha: 'c2', parents: ['c1'], subject: 'main2', author: 'a', relativeDate: '3m', refs: [], isHead: false, files: [], classification: onlyAddedCls },
+      { sha: 'c1', shortSha: 'c1', parents: [], subject: 'init', author: 'a', relativeDate: '4m', refs: [], isHead: false, files: [], classification: onlyAddedCls },
+    ]);
+    expect(layout.laneCount).toBe(2);
+    expect(layout.edges.length).toBe(4);
+    expect(buildCircuitTracePath(12, 20, 26, 60)).toContain('L 20 28');
+
+    // 8. Built VSIX package has valid ZIP/VSIX header
+    const vsixPath = path.join(ROOT_DIR, 'dist', 'repos-vscode.vsix');
+    if (fs.existsSync(vsixPath)) {
+      expect(validateVsixHeader(new Uint8Array(fs.readFileSync(vsixPath)))).toBe(true);
+    }
+
+    // 9. Syntax highlighting, GitHub suggestion block, and deleted-file broken-import detection
+    const hl = highlightCodeLine('export const count = 42; // total', 'src/app.ts');
+    expect(hl).toContain('tok-kw');
+    expect(hl).toContain('tok-num');
+    expect(hl).toContain('tok-com');
+
+    const sug = buildGitHubSuggestionBlock('const x = 2;', 'Simplificar');
+    expect(sug).toContain('```suggestion\nconst x = 2;\n```');
+
+    const refDir = path.join(tmpBase, 'broken-ref-check');
+    fs.mkdirSync(path.join(refDir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(refDir, 'src', 'consumer.ts'),
+      "import { legacyHelper } from './legacyHelper';\nconsole.log(legacyHelper());\n"
+    );
+    const hits = findBrokenReferencesForFile(refDir, 'src/legacyHelper.ts');
+    expect(hits.length).toBe(1);
+    expect(hits[0].file).toBe('src/consumer.ts');
+    expect(hits[0].line).toBe(1);
   });
 });
 

@@ -20,6 +20,7 @@ import {
 } from '../../core/prs.ts';
 import { WorkspaceContext } from '../../core/types.ts';
 import { Divider, FooterBar, HeaderBar, InlineInput, sliceWindow, trunc, useViewport } from '../components.tsx';
+import { StaleBranchesView } from './StaleBranchesView.tsx';
 
 // ---------- Prompt Title + Description (Body) ----------
 export const PrMetaPrompt: React.FC<{
@@ -73,7 +74,7 @@ export const PrMetaPrompt: React.FC<{
 };
 
 // ---------- PR Hub Menu (`repos pr` without subcommand) ----------
-export type PrHubAction = 'review' | 'inbox' | 'returned' | 'create' | 'edit' | 'view';
+export type PrHubAction = 'review' | 'inbox' | 'returned' | 'create' | 'edit' | 'view' | 'br';
 
 export const PrHubView: React.FC<{
   ctx: WorkspaceContext;
@@ -95,6 +96,7 @@ export const PrHubView: React.FC<{
     { id: 'create', label: 'Crear PR para la rama actual', note: 'Título y descripción' },
     { id: 'edit', label: 'Editar título y descripción del PR actual', note: 'Actualiza el PR en GitHub' },
     { id: 'view', label: 'Ver detalle del PR actual', note: 'Estado, descripción y enlace' },
+    { id: 'br', label: 'Limpiar ramas locales sin remoto (pr br)', note: 'PR cerrados/merged y sin PR' },
   ];
 
   useInput(
@@ -132,6 +134,16 @@ export const PrHubView: React.FC<{
   if (sub === 'review') return <PrReviewView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={onDone} />;
   if (sub === 'inbox') return <PrInboxView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={onDone} />;
   if (sub === 'returned') return <PrReturnedView ctx={ctx} repoDir={repoDir} repoName={repoName} onDone={onDone} />;
+  if (sub === 'br') {
+    return (
+      <StaleBranchesView
+        ctx={ctx}
+        repoDir={repoDir}
+        repoName={repoName}
+        onDone={(res) => onDone(res?.message)}
+      />
+    );
+  }
   if (sub === 'create') {
     const base = ctx.config.protectedBranches[0] || 'main';
     return (

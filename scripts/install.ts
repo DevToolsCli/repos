@@ -8,6 +8,30 @@ const isWin = process.platform === 'win32';
 const rootDir = path.resolve(import.meta.dir, '..');
 const binName = isWin ? 'repos.exe' : 'repos';
 const sourceBin = path.join(rootDir, 'dist', binName);
+const sourceVsix = path.join(rootDir, 'dist', 'repos-vscode.vsix');
+const VSIX_EXT_ID = 'devtoolscli.devtoolscli-repos';
+const VSCODE_EDITORS = ['code', 'cursor', 'windsurf', 'antigravity', 'codium'];
+const args = process.argv.slice(2);
+
+function syncVsCodeExtensionLocal(uninstall = false): void {
+  if (process.env.REPOS_NO_VSCODE === '1' || args.includes('--no-vscode')) return;
+  if (!uninstall && !fs.existsSync(sourceVsix)) return;
+  for (const ed of VSCODE_EDITORS) {
+    const probe = spawnSync(ed, ['--version'], { shell: isWin, encoding: 'utf8' });
+    if (probe.status !== 0) continue;
+    const cmdArgs = uninstall
+      ? ['--uninstall-extension', VSIX_EXT_ID]
+      : ['--install-extension', sourceVsix, '--force'];
+    const res = spawnSync(ed, cmdArgs, { shell: isWin, encoding: 'utf8' });
+    if (res.status === 0) {
+      console.log(
+        uninstall
+          ? `Extensión VS Code desinstalada en ${ed}: ${VSIX_EXT_ID}`
+          : `Extensión VS Code instalada/actualizada en ${ed}: ${sourceVsix}`
+      );
+    }
+  }
+}
 
 function targetDir(): string {
   if (isWin) {
@@ -45,7 +69,6 @@ function cleanLegacyGitAliases(): void {
 
 const dir = targetDir();
 const dest = path.join(dir, binName);
-const args = process.argv.slice(2);
 
 if (args.includes('--uninstall')) {
   if (fs.existsSync(dest)) {
@@ -55,6 +78,7 @@ if (args.includes('--uninstall')) {
     console.log(`No estaba instalado en ${dest}`);
   }
   if (args.includes('--clean-legacy')) cleanLegacyGitAliases();
+  syncVsCodeExtensionLocal(true);
   process.exit(0);
 }
 
@@ -70,6 +94,7 @@ if (!isWin) {
   fs.chmodSync(dest, 0o755);
 }
 console.log(`Binario instalado en: ${dest}`);
+syncVsCodeExtensionLocal(false);
 
 if (args.includes('--clean-legacy')) {
   cleanLegacyGitAliases();

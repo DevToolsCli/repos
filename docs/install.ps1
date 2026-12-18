@@ -16,6 +16,7 @@
 param(
     [switch]$Force,
     [switch]$ShellHook,
+    [switch]$NoVsCode,
     [switch]$Uninstall,
     [string]$InstallDir = ""
 )
@@ -33,6 +34,7 @@ $AssetName = "repos.exe"
 
 if (-not $Force -and ($env:REPOS_FORCE -eq "1" -or $env:REPOS_FORCE -eq "true")) { $Force = $true }
 if (-not $ShellHook -and ($env:REPOS_SHELL_HOOK -eq "1" -or $env:REPOS_SHELL_HOOK -eq "true")) { $ShellHook = $true }
+if (-not $NoVsCode -and ($env:REPOS_NO_VSCODE -eq "1" -or $env:REPOS_NO_VSCODE -eq "true")) { $NoVsCode = $true }
 if (-not $Uninstall -and ($env:REPOS_UNINSTALL -eq "1" -or $env:REPOS_UNINSTALL -eq "true")) { $Uninstall = $true }
 
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
@@ -230,6 +232,37 @@ if ($Mode -eq "update") {
     Write-Host "✓ repos v$FinalVer instalado correctamente en $BinDest" -ForegroundColor Green
 }
 
+function Install-VsCodeExtension {
+    if ($NoVsCode) { return }
+    $editors = @("code", "cursor", "windsurf", "antigravity", "codium") | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue }
+    if (-not $editors -or $editors.Count -eq 0) { return }
+    $vsixUrl = if ($LatestTag) {
+        "https://github.com/$RepoSlug/releases/download/$LatestTag/repos-vscode.vsix"
+    } else {
+        "https://github.com/$RepoSlug/releases/latest/download/repos-vscode.vsix"
+    }
+    $tmpVsix = Join-Path ([System.IO.Path]::GetTempPath()) "repos-vscode-$([guid]::NewGuid().ToString('N')).vsix"
+    try {
+        Invoke-WebRequest -Uri $vsixUrl -OutFile $tmpVsix -UseBasicParsing -ErrorAction Stop
+        if ((Test-Path $tmpVsix) -and (Get-Item $tmpVsix).Length -gt 256) {
+            $hdr = [System.IO.File]::ReadAllBytes($tmpVsix)[0..1]
+            if ($hdr[0] -eq 0x50 -and $hdr[1] -eq 0x4B) {
+                foreach ($ed in $editors) {
+                    & $ed --install-extension $tmpVsix --force 2>$null | Out-Null
+                    if ($LASTEXITCODE -eq 0) {
+                        Write-Host "✓ Extensión VS Code de repos instalada/actualizada en $ed" -ForegroundColor Green
+                    }
+                }
+            }
+        }
+    } catch {
+        # Best-effort: never fail CLI installation if VSIX is unavailable
+    } finally {
+        if (Test-Path $tmpVsix) { Remove-Item -Force $tmpVsix -ErrorAction SilentlyContinue }
+    }
+}
+
 Add-UserPath $InstallDir
 Ensure-PowerShellHook
+Install-VsCodeExtension
 Write-Host "→ Listo. Prueba ejecutando: repos --version" -ForegroundColor Gray

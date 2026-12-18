@@ -1,0 +1,122 @@
+{
+  "name": "devtoolscli-repos",
+  "displayName": "repos — Multi-Repo Circuit Graph & Smart PR Explorer",
+  "description": "Panel lateral en el Explorador con grafo de ramas/commits/PR en estilo circuito (compatible con multi-root .code-workspace), tablero Kanban de PRs y explorador granular con asistente inteligente de cambios y ventanas fantasma.",
+  "version": "2.2.0",
+  "publisher": "devtoolscli",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DevToolsCli/repos.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "multi-repo",
+    "workspace",
+    "pull-request",
+    "git-graph",
+    "devtoolscli",
+    "repos"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "type": "webview",
+          "id": "repos.circuitView",
+          "name": "Repos · Circuito",
+          "contextualTitle": "Repos · Circuito de Ramas y PRs"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "repos.openPrBoard",
+        "title": "Repos: Abrir Tablero de PRs",
+        "category": "Repos"
+      },
+      {
+        "command": "repos.refreshCircuit",
+        "title": "Repos: Actualizar Circuito de Ramas",
+        "category": "Repos"
+      },
+      {
+        "command": "repos.runCliCommand",
+        "title": "Repos: Ejecutar comando CLI...",
+        "category": "Repos"
+      },
+      {
+        "command": "repos.openCopyExplorer",
+        "title": "Repos: Copiar / Mover archivos (repos copy)",
+        "category": "Repos"
+      },
+      {
+        "command": "repos.pruneStaleBranches",
+        "title": "Repos: Limpiar ramas sin remoto (repos pr br)",
+        "category": "Repos"
+      },
+      {
+        "command": "repos.copyFromExplorer",
+        "title": "Repos: Copiar / Mover a otra rama o repo...",
+        "category": "Repos"
+      },
+      {
+        "command": "repos.focusQuickPick",
+        "title": "Repos: Gestionar focus de carpeta",
+        "category": "Repos"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "repos.copyFromExplorer",
+          "group": "repos@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "repos.openPrBoard",
+          "when": "view == repos.circuitView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "repos.refreshCircuit",
+          "when": "view == repos.circuitView",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Repos CLI",
+      "properties": {
+        "repos.cliPath": {
+          "type": "string",
+          "default": "repos",
+          "description": "Ruta al binario de repos CLI."
+        },
+        "repos.commitLimit": {
+          "type": "number",
+          "default": 50,
+          "description": "Cantidad de commits recientes mostrados en el grafo de circuito."
+        },
+        "repos.autoFollowActiveEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Cambiar automáticamente el repositorio activo del circuito al abrir archivos en otros repos del workspace."
+        }
+      }
+    }
+  }
+}
