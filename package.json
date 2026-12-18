@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "repos": "./dist/npm/cli.mjs"
+    "repos": "dist/npm/cli.mjs"
   },
   "files": [
     "dist/npm",
