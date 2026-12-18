@@ -2,8 +2,13 @@
   "name": "devtoolscli-repos",
   "displayName": "repos DX — Multi-Repo Circuit Graph & Smart PR Explorer",
   "description": "Panel DX en la barra lateral de VS Code con grafo de ramas/commits/PR en forma de circuito (compatible con multi-root .code-workspace), tablero Kanban de PRs nativo y explorador granular con ventanas fantasma.",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "publisher": "devtoolscli",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#181818",
+    "theme": "dark"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -580,7 +580,7 @@ bun run install:bin</code></pre>
             <div class="sb-right">
               <span class="sb-item" id="sb-guard">focusGuard: warn</span>
               <span class="sb-item">acme-dev</span>
-              <span class="sb-item">repos v2.2.1</span>
+              <span class="sb-item">repos v2.2.2</span>
             </div>
           </div>
         </div>
@@ -650,7 +650,8 @@ repos show api-gateway         # Mostrar en .code-workspace
 repos hide shared-ui           # Ocultar de .code-workspace
 repos open [repo]              # Abrir workspace en la misma ventana o terminal en repo
 repos clean -y                 # Limpiar carpetas de repos eliminados o quitados
-repos ext · repos refresh      # Instalar extensiones .vscode y reaplicar focus</code></pre>
+repos ext · repos open         # Crear/aplicar perfil de org (--profile), trasladar .vscode e incluir .vsix locales
+repos refresh                  # Reaplicar focus por rama y .git/info/exclude</code></pre>
             </div>
           </details>
 

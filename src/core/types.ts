@@ -4,7 +4,7 @@ export const EXIT_USAGE = 2;
 export const EXIT_CONFLICT = 3;
 
 declare const __REPOS_VERSION__: string | undefined;
-export const REPOS_VERSION = typeof __REPOS_VERSION__ === 'string' ? __REPOS_VERSION__ : '2.2.1-dev';
+export const REPOS_VERSION = typeof __REPOS_VERSION__ === 'string' ? __REPOS_VERSION__ : '2.2.2-dev';
 
 export class ReposError extends Error {
   readonly exitCode: number;
@@ -33,6 +33,12 @@ export interface ReposConfig {
   exclude: string[];
   include: string[] | null;
   editor: string;
+  /** VS Code/IDE profile name for this org (true/undefined = auto org name, string = custom, false = disable). */
+  editorProfile?: string | boolean;
+  /** Automatically include locally installed unpublished (.vsix) extensions in the org profile (default: true). */
+  profileIncludeLocalExtensions?: boolean;
+  /** Automatically transfer root `.vscode/` settings/keybindings/tasks/snippets into the org profile (default: true). */
+  profileSyncSettings?: boolean;
   protectedBranches: string[];
   ignoreFiles: Record<string, string[]>;
   focusGuard: FocusGuardMode;

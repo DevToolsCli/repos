@@ -1685,16 +1685,42 @@ export function buildProgram(): Command {
 
   program
     .command('ext')
-    .description('Instalar extensiones recomendadas desde .vscode/extensions.json')
-    .action(() => {
+    .alias('profile')
+    .description('Crear/sincronizar el perfil de la organizacion con .vscode/extensions.json y extensiones locales no publicadas')
+    .option('--profile <name>', 'Sobrescribir el nombre del perfil del editor (por defecto: org)')
+    .option('--no-profile', 'Instalar en el perfil por defecto del editor sin aislar por organizacion')
+    .option('--no-local', 'No incluir automaticamente otras extensiones locales (.vsix) no publicadas')
+    .option('--no-settings', 'No trasladar settings/keybindings/tasks/snippets de .vscode al perfil')
+    .option('--open', 'Abrir tambien el workspace con ese perfil para dejarlo aplicado por defecto')
+    .action((cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
-      const res = installRecommendedExtensions(ctx);
-      const msg = !res.found
+      const res = installRecommendedExtensions(ctx, {
+        profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
+        noProfile: cmdOpts.profile === false,
+        includeLocal: cmdOpts.local !== false,
+        syncSettings: cmdOpts.settings !== false,
+      });
+      if (cmdOpts.open && res.editorAvailable) {
+        openWorkspaceInEditor(ctx, {
+          profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
+          noProfile: cmdOpts.profile === false,
+          syncSettings: cmdOpts.settings !== false,
+          skipSyncProfile: true,
+        });
+      }
+      const profileTag = res.profileName ? ` [perfil: ${res.profileName}]` : '';
+      const localTag = res.installedLocal.length
+        ? ` (${res.installedLocal.length} locales/no publicadas: ${res.installedLocal.join(', ')})`
+        : '';
+      const cfgTag = res.syncedConfigFiles.length
+        ? ` · Config .vscode aplicada: ${res.syncedConfigFiles.join(', ')}`
+        : '';
+      const msg = !res.found && !res.profileName
         ? 'No existe .vscode/extensions.json.'
         : !res.editorAvailable
           ? `No se pudo ejecutar "${ctx.config.editor}".`
-          : `Extensiones: ${res.installed.length} instaladas, ${res.alreadyInstalled} ya presentes, ${res.failed.length} fallidas.`;
+          : `Extensiones${profileTag}: ${res.installed.length} instaladas${localTag}, ${res.alreadyInstalled} ya presentes, ${res.failed.length} fallidas${cfgTag}.`;
       emitOutput(rt, res, msg);
     });
 
@@ -1727,8 +1753,11 @@ export function buildProgram(): Command {
 
   program
     .command('open [repo]')
-    .description('Abrir el workspace en la misma ventana del editor o abrir terminal en un repo especifico')
+    .description('Abrir el workspace aplicando el perfil de la organizacion por defecto (o abrir terminal en un repo)')
     .option('--new-window', 'Abrir el workspace en una ventana nueva en lugar de reutilizar la actual')
+    .option('--profile <name>', 'Sobrescribir el nombre del perfil del editor (por defecto: org)')
+    .option('--no-profile', 'Abrir sin aplicar el perfil de organizacion')
+    .option('--no-settings', 'No trasladar la configuracion .vscode del repo raiz al perfil')
     .action((repo: string | undefined, cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
@@ -1737,8 +1766,22 @@ export function buildProgram(): Command {
         emitOutput(rt, res, `Terminal cerrada (${res.label}).`);
         return;
       }
-      const msg = openWorkspaceInEditor(ctx, { newWindow: Boolean(cmdOpts.newWindow) });
-      emitOutput(rt, { workspaceFile: ctx.workspaceFile, editor: ctx.config.editor, newWindow: Boolean(cmdOpts.newWindow) }, msg);
+      const msg = openWorkspaceInEditor(ctx, {
+        newWindow: Boolean(cmdOpts.newWindow),
+        profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
+        noProfile: cmdOpts.profile === false,
+        syncSettings: cmdOpts.settings !== false,
+      });
+      emitOutput(
+        rt,
+        {
+          workspaceFile: ctx.workspaceFile,
+          editor: ctx.config.editor,
+          newWindow: Boolean(cmdOpts.newWindow),
+          profile: cmdOpts.profile === false ? null : cmdOpts.profile || ctx.config.org || ctx.rootName,
+        },
+        msg
+      );
     });
 
   // ---------- repos init ----------

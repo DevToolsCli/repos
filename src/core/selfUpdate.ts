@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { reposDataDir } from './config.ts';
+import { cacheReposVsixFile, loadKnownEditorProfiles } from './editorProfile.ts';
 import { IS_WIN, runCommand } from './exec.ts';
 import { REPOS_VERSION } from './types.ts';
 
@@ -348,7 +349,9 @@ export function detectInstalledVsCodeEditors(): string[] {
 
 export function installVsixFile(vsixPath: string, editors?: string[]): { installedIn: string[] } {
   if (!vsixPath || !fs.existsSync(vsixPath)) return { installedIn: [] };
+  cacheReposVsixFile(vsixPath);
   const targets = editors && editors.length ? editors : detectInstalledVsCodeEditors();
+  const knownProfiles = loadKnownEditorProfiles();
   const installedIn: string[] = [];
   for (const ed of targets) {
     const r = runCommand(ed, ['--install-extension', vsixPath, '--force'], {
@@ -357,6 +360,17 @@ export function installVsixFile(vsixPath: string, editors?: string[]): { install
       stdio: 'pipe',
     });
     if (r.ok) installedIn.push(ed);
+    const edBase = path.basename(ed).toLowerCase().replace(/\.(exe|cmd|bat)$/i, '');
+    for (const kp of knownProfiles) {
+      const kpBase = path.basename(kp.editor).toLowerCase().replace(/\.(exe|cmd|bat)$/i, '');
+      if (kpBase === edBase) {
+        runCommand(ed, ['--profile', kp.profile, '--install-extension', vsixPath, '--force'], {
+          shell: IS_WIN,
+          nonInteractive: true,
+          stdio: 'pipe',
+        });
+      }
+    }
   }
   return { installedIn };
 }

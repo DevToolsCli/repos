@@ -169,12 +169,24 @@ export function normalizeConfig(
   const rawFocusGuard = String(raw.focusGuard || 'off').trim().toLowerCase();
   const focusGuard = rawFocusGuard === 'warn' || rawFocusGuard === 'block' ? rawFocusGuard : 'off';
 
+  let editorProfile: string | boolean = true;
+  if (raw.editorProfile === false) {
+    editorProfile = false;
+  } else if (typeof raw.editorProfile === 'string' && raw.editorProfile.trim()) {
+    editorProfile = raw.editorProfile.trim();
+  }
+  const profileIncludeLocalExtensions = raw.profileIncludeLocalExtensions !== false;
+  const profileSyncSettings = raw.profileSyncSettings !== false;
+
   return {
     org,
     workspaceFile,
     exclude: Array.isArray(raw.exclude) ? raw.exclude.map(String) : [],
     include: Array.isArray(raw.include) ? raw.include.map(String) : null,
     editor: typeof raw.editor === 'string' && raw.editor.trim() ? raw.editor.trim() : 'code',
+    editorProfile,
+    profileIncludeLocalExtensions,
+    profileSyncSettings,
     protectedBranches: Array.isArray(raw.protectedBranches)
       ? raw.protectedBranches.map(String)
       : ['main', 'master'],

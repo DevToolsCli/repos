@@ -3,6 +3,15 @@ import path from 'node:path';
 import { loadAutoRepoManager, runAutoRepoInstall } from './auto.ts';
 import { CONFIG_FILENAME, fetchRemoteReposConfig, isRepoAllowed, normalizeConfig, parseJsonc } from './config.ts';
 import { writeDxContext } from './dxContext.ts';
+import {
+  hasRootVsCodeConfigFiles,
+  isVsCodeLikeEditor,
+  OrgProfileSyncResult,
+  resolveEditorProfileName,
+  supportsEditorProfileFlag,
+  syncOrgEditorProfile,
+  syncRootVsCodeConfigToProfile,
+} from './editorProfile.ts';
 import { gh, gitAsync, IS_WIN, openInEditor, openInteractiveShell, runCommand, runCommandAsync } from './exec.ts';
 import { recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
 import {
@@ -706,81 +715,92 @@ export function getRepoDashboardRows(ctx: WorkspaceContext): RepoDashboardRow[] 
   });
 }
 
-export interface ExtensionsResult {
-  found: boolean;
-  editorAvailable: boolean;
-  recommendations: string[];
-  installed: string[];
-  failed: string[];
-  alreadyInstalled: number;
+export type ExtensionsResult = OrgProfileSyncResult;
+
+export function installRecommendedExtensions(
+  ctx: WorkspaceContext,
+  opts: {
+    profileOverride?: string;
+    noProfile?: boolean;
+    includeLocal?: boolean;
+    syncSettings?: boolean;
+    onProgress?: (msg: string) => void;
+  } = {}
+): ExtensionsResult {
+  return syncOrgEditorProfile(ctx, opts);
 }
 
-export function installRecommendedExtensions(ctx: WorkspaceContext): ExtensionsResult {
-  const file = path.join(ctx.rootDir, '.vscode', 'extensions.json');
-  if (!fs.existsSync(file)) {
-    return { found: false, editorAvailable: true, recommendations: [], installed: [], failed: [], alreadyInstalled: 0 };
-  }
-  const parsed = parseJsonc<{ recommendations?: unknown[] }>(fs.readFileSync(file, 'utf8'));
-  const recommendations = (parsed.recommendations || [])
-    .map(String)
-    .filter((id) => /^[\w.-]+$/.test(id));
-
-  const list = openInEditor(ctx.config.editor, ctx.rootDir, ['--list-extensions']);
-  if (!list.ok) {
-    return { found: true, editorAvailable: false, recommendations, installed: [], failed: [], alreadyInstalled: 0 };
-  }
-
-  const have = new Set(
-    list.stdout
-      .split(/\r?\n/)
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean)
-  );
-  const missing = recommendations.filter((id) => !have.has(id.toLowerCase()));
-  const installed: string[] = [];
-  const failed: string[] = [];
-  for (const id of missing) {
-    const r = openInEditor(ctx.config.editor, ctx.rootDir, ['--install-extension', id]);
-    if (r.ok) installed.push(id);
-    else failed.push(id);
-  }
-  return {
-    found: true,
-    editorAvailable: true,
-    recommendations,
-    installed,
-    failed,
-    alreadyInstalled: recommendations.length - missing.length,
-  };
-}
-
-const VSCODE_LIKE_EDITORS = new Set([
-  'code',
-  'code-insiders',
-  'codium',
-  'cursor',
-  'windsurf',
-  'antigravity',
-  'agy',
-]);
-
-function isVsCodeLikeEditor(editorCmd: string): boolean {
-  const base = path.basename(editorCmd.trim()).toLowerCase().replace(/\.(exe|cmd|bat)$/i, '');
-  return VSCODE_LIKE_EDITORS.has(base);
-}
-
-export function openWorkspaceInEditor(ctx: WorkspaceContext, opts: { newWindow?: boolean } = {}): string {
+export function openWorkspaceInEditor(
+  ctx: WorkspaceContext,
+  opts: {
+    newWindow?: boolean;
+    profileOverride?: string;
+    noProfile?: boolean;
+    includeLocal?: boolean;
+    syncSettings?: boolean;
+    skipSyncProfile?: boolean;
+  } = {}
+): string {
   updateWorkspace(ctx);
   for (const repo of getVisibleRepos(ctx)) {
     triggerNxAutoInstall(getRepoPath(ctx, repo));
   }
   const args: string[] = [];
+  let profileLabel = '';
+  let syncSummary = '';
+  let requestedProfile: string | null = null;
+  let needsPostLaunchConfigSync = false;
+  const shouldSyncSettings =
+    opts.syncSettings !== undefined ? opts.syncSettings : ctx.config.profileSyncSettings !== false;
+
   if (isVsCodeLikeEditor(ctx.config.editor)) {
+    requestedProfile = resolveEditorProfileName(ctx, opts);
+    if (requestedProfile && supportsEditorProfileFlag(ctx.config.editor, ctx.rootDir)) {
+      if (!opts.skipSyncProfile) {
+        const syncRes = syncOrgEditorProfile(ctx, {
+          profileOverride: opts.profileOverride,
+          noProfile: opts.noProfile,
+          includeLocal: opts.includeLocal,
+          syncSettings: shouldSyncSettings,
+        });
+        const parts: string[] = [];
+        if (syncRes.installed.length > 0) {
+          const localNote = syncRes.installedLocal.length
+            ? ` (${syncRes.installedLocal.length} local/no publicada)`
+            : '';
+          parts.push(`${syncRes.installed.length} ext. instaladas${localNote}`);
+        }
+        if (syncRes.syncedConfigFiles.length > 0) {
+          parts.push(`config .vscode aplicada (${syncRes.syncedConfigFiles.join(', ')})`);
+        } else if (shouldSyncSettings && !syncRes.profileDir && hasRootVsCodeConfigFiles(ctx.rootDir)) {
+          needsPostLaunchConfigSync = true;
+        }
+        if (parts.length > 0) syncSummary = ` · ${parts.join(' · ')}`;
+      }
+      args.push('--profile', requestedProfile);
+      profileLabel = ` con perfil "${requestedProfile}"`;
+    }
     args.push(opts.newWindow ? '-n' : '-r');
   }
   args.push(ctx.workspaceFile);
   openInEditor(ctx.config.editor, ctx.rootDir, args, true);
-  return `Abriendo ${ctx.config.workspaceFile} en ${opts.newWindow ? 'nueva ventana' : 'la misma ventana'} con "${ctx.config.editor}"...`;
+
+  // If this is the very first launch creating the profile, wait briefly for VS Code to create its profile folder and transfer `.vscode/` config
+  if (needsPostLaunchConfigSync && requestedProfile) {
+    const deadline = Date.now() + 1800;
+    while (Date.now() < deadline) {
+      const cfg = syncRootVsCodeConfigToProfile(ctx, ctx.config.editor, requestedProfile);
+      if (cfg.profileDir) {
+        if (cfg.syncedConfigFiles.length > 0) {
+          syncSummary += ` · config .vscode aplicada (${cfg.syncedConfigFiles.join(', ')})`;
+        }
+        break;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+    }
+  }
+
+  return `Abriendo ${ctx.config.workspaceFile}${profileLabel} en ${opts.newWindow ? 'nueva ventana' : 'la misma ventana'} con "${ctx.config.editor}"${syncSummary}...`;
 }
 
 export function openRepoTerminal(ctx: WorkspaceContext, repo: string): { dir: string; label: string } {

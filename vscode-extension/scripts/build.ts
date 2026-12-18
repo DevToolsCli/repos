@@ -58,6 +58,7 @@ try {
   fs.copyFileSync(extPkgPath, path.join(stageExt, 'package.json'));
   fs.copyFileSync(outDir + '/extension.js', path.join(stageExt, 'dist', 'extension.js'));
   fs.copyFileSync(path.join(extRoot, 'media', 'icon.svg'), path.join(stageExt, 'media', 'icon.svg'));
+  fs.copyFileSync(path.join(extRoot, 'media', 'icon.png'), path.join(stageExt, 'media', 'icon.png'));
   fs.copyFileSync(path.join(extRoot, 'media', 'activity-icon.svg'), path.join(stageExt, 'media', 'activity-icon.svg'));
   fs.copyFileSync(path.join(extRoot, 'media', 'kanban-icon.svg'), path.join(stageExt, 'media', 'kanban-icon.svg'));
   fs.copyFileSync(path.join(extRoot, 'media', 'review-icon.svg'), path.join(stageExt, 'media', 'review-icon.svg'));
@@ -70,6 +71,7 @@ try {
   <Default Extension=".json" ContentType="application/json"/>
   <Default Extension=".js" ContentType="application/javascript"/>
   <Default Extension=".svg" ContentType="image/svg+xml"/>
+  <Default Extension=".png" ContentType="image/png"/>
   <Default Extension=".md" ContentType="text/markdown"/>
   <Default Extension=".vsixmanifest" ContentType="text/xml"/>
 </Types>
@@ -85,6 +87,7 @@ try {
     <Identity Language="en-US" Id="${escapeXml(extPkg.name)}" Version="${escapeXml(extPkg.version)}" Publisher="${escapeXml(extPkg.publisher)}"/>
     <DisplayName>${escapeXml(extPkg.displayName)}</DisplayName>
     <Description xml:space="preserve">${escapeXml(extPkg.description)}</Description>
+    <Icon>extension/media/icon.png</Icon>
     <Tags>git,multi-repo,workspace,pull-request,devtoolscli,repos</Tags>
     <Categories>SCM Providers,Visualization</Categories>
     <Properties>
@@ -101,6 +104,7 @@ try {
   <Assets>
     <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
     <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/>
+    <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/media/icon.png" Addressable="true"/>
   </Assets>
 </PackageManifest>
 `;

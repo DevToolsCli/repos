@@ -71,7 +71,7 @@ export function buildActionCategories(ctx: WorkspaceContext): ActionCategory[] {
       items: [
         { id: 'select', label: 'Seleccionar / descargar repos de trabajo', note: 'Ir a pestaña [Descargar]' },
         { id: 'update', label: 'Actualizar catálogo desde GitHub', note: `org: ${ctx.config.org || '(sin org)'}` },
-        { id: 'ext', label: 'Instalar extensiones recomendadas', note: '.vscode/extensions.json' },
+        { id: 'ext', label: 'Perfil y extensiones de organización', note: `.vscode/extensions.json → perfil ${ctx.config.org || ctx.rootName}` },
         { id: 'clean', label: 'Limpiar carpetas de repos eliminados', note: 'Borra carpetas fuera de trabajo' },
         { id: 'prune-branches', label: 'Limpiar ramas locales sin remoto (pr br)', note: 'PR cerrados y sin PR' },
         { id: 'upgrade', label: 'Actualizar CLI repos a última versión', note: 'repos upgrade' },
@@ -85,7 +85,7 @@ export function buildActionCategories(ctx: WorkspaceContext): ActionCategory[] {
       items: [
         { id: 'config', label: 'Configurar repos y ramas (repos config)', note: 'root + sub-repos por rama' },
         { id: 'init', label: 'Configurar org / repo de unificación', note: 'Enlazar, standalone o init root' },
-        { id: 'open', label: 'Abrir workspace en editor', note: ctx.config.workspaceFile },
+        { id: 'open', label: 'Abrir workspace con perfil de org', note: `${ctx.config.workspaceFile} (--profile)` },
         { id: 'docs', label: 'Generar guía CLI_CONFIG_GUIDE.md', note: 'repos docs' },
       ],
     },
@@ -397,16 +397,23 @@ export const RepoDashboard: React.FC<{
       }
       case 'ext': {
         const res = installRecommendedExtensions(ctx);
-        const lines = !res.found
+        const localSet = new Set(res.installedLocal.map((x) => x.toLowerCase()));
+        const lines = !res.found && !res.profileName
           ? ['No existe .vscode/extensions.json.']
           : !res.editorAvailable
             ? [`No se pudo ejecutar "${ctx.config.editor}".`]
             : [
+                ...(res.profileName ? [`Perfil del editor: ${res.profileName}`] : []),
+                ...(res.syncedConfigFiles.length
+                  ? [`✓ Config .vscode trasladada al perfil: ${res.syncedConfigFiles.join(', ')}`]
+                  : []),
                 `Ya instaladas: ${res.alreadyInstalled}`,
-                ...res.installed.map((e) => `✓ Instalada: ${e}`),
+                ...res.installed.map((e) =>
+                  localSet.has(e.toLowerCase()) ? `✓ Instalada (local/no publicada): ${e}` : `✓ Instalada: ${e}`
+                ),
                 ...res.failed.map((e) => `✖ Fallo: ${e}`),
               ];
-        showResultLog('Extensiones recomendadas', lines);
+        showResultLog('Perfil y extensiones del editor', lines);
         return;
       }
       case 'open':

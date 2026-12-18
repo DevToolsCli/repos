@@ -13,9 +13,38 @@ const VSIX_EXT_ID = 'devtoolscli.devtoolscli-repos';
 const VSCODE_EDITORS = ['code', 'cursor', 'windsurf', 'antigravity', 'codium'];
 const args = process.argv.slice(2);
 
+function reposDataDirLocal(): string {
+  if (process.env.REPOS_DATA_DIR) return path.resolve(process.env.REPOS_DATA_DIR);
+  if (isWin) {
+    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return path.join(base, 'repos');
+  }
+  const base = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+  return path.join(base, 'repos');
+}
+
 function syncVsCodeExtensionLocal(uninstall = false): void {
   if (process.env.REPOS_NO_VSCODE === '1' || args.includes('--no-vscode')) return;
   if (!uninstall && !fs.existsSync(sourceVsix)) return;
+  const dataDir = reposDataDirLocal();
+  if (!uninstall) {
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.copyFileSync(sourceVsix, path.join(dataDir, 'repos-vscode.vsix'));
+    } catch {
+      /* ignore cache write failure */
+    }
+  }
+  let knownProfiles: Array<{ editor: string; profile: string }> = [];
+  try {
+    const fp = path.join(dataDir, 'editor-profiles.json');
+    if (fs.existsSync(fp)) {
+      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8')) as { profiles?: Array<{ editor: string; profile: string }> };
+      if (Array.isArray(parsed.profiles)) knownProfiles = parsed.profiles;
+    }
+  } catch {
+    knownProfiles = [];
+  }
   for (const ed of VSCODE_EDITORS) {
     const probe = spawnSync(ed, ['--version'], { shell: isWin, encoding: 'utf8' });
     if (probe.status !== 0) continue;
@@ -29,6 +58,12 @@ function syncVsCodeExtensionLocal(uninstall = false): void {
           ? `Extensión VS Code desinstalada en ${ed}: ${VSIX_EXT_ID}`
           : `Extensión VS Code instalada/actualizada en ${ed}: ${sourceVsix}`
       );
+    }
+    for (const kp of knownProfiles) {
+      const kpBase = path.basename(kp.editor).toLowerCase().replace(/\.(exe|cmd|bat)$/i, '');
+      if (kpBase === ed) {
+        spawnSync(ed, ['--profile', kp.profile, ...cmdArgs], { shell: isWin, encoding: 'utf8' });
+      }
     }
   }
 }

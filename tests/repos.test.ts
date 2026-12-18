@@ -766,6 +766,248 @@ describe('core utilities', () => {
       else process.env.REPOS_CD_FILE = prevCdFile;
     }
   });
+
+  test('org editor profile installs .vscode/extensions.json, repacks unpublished local extensions, and opens workspace with --profile', async () => {
+    const {
+      discoverLocalInstalledExtensions,
+      loadKnownEditorProfiles,
+      packExtensionDirToVsix,
+      syncOrgEditorProfile,
+    } = await import('../src/core/editorProfile.ts');
+    const { openWorkspaceInEditor } = await import('../src/core/repos.ts');
+    const { normalizeConfig } = await import('../src/core/config.ts');
+
+    const prevDataDir = process.env.REPOS_DATA_DIR;
+    const prevExtDir = process.env.REPOS_EDITOR_EXTENSIONS_DIR;
+    const prevUserDir = process.env.REPOS_EDITOR_USER_DIR;
+    const profileBase = path.join(tmpBase, 'org-profile-test');
+    const dataDir = path.join(profileBase, 'data');
+    const rootDir = path.join(profileBase, 'acme-root');
+    const extDir = path.join(profileBase, 'vscode-extensions');
+    const editorUserDir = path.join(profileBase, 'vscode-user');
+    const profileStorageDir = path.join(editorUserDir, 'profiles', 'prof-acme');
+    const mockBinDir = path.join(profileBase, 'bin');
+    const mockLogFile = path.join(profileBase, 'mock-code.log');
+    const mockStateFile = path.join(profileBase, 'mock-code-profiles.json');
+    fs.mkdirSync(path.join(rootDir, '.vscode', 'snippets'), { recursive: true });
+    fs.mkdirSync(extDir, { recursive: true });
+    fs.mkdirSync(path.join(editorUserDir, 'globalStorage'), { recursive: true });
+    fs.mkdirSync(profileStorageDir, { recursive: true });
+    fs.mkdirSync(mockBinDir, { recursive: true });
+
+    // Simulated VS Code User storage.json & existing personal preference inside profile
+    fs.writeFileSync(
+      path.join(editorUserDir, 'globalStorage', 'storage.json'),
+      JSON.stringify({ userDataProfiles: [{ name: 'acme-org', location: 'prof-acme' }] }, null, 2)
+    );
+    fs.writeFileSync(
+      path.join(profileStorageDir, 'settings.json'),
+      JSON.stringify({
+        'workbench.colorTheme': 'Default Dark Modern',
+        'editor.formatOnSave': false,
+        '[typescript]': { 'editor.tabSize': 2 },
+      }, null, 2)
+    );
+
+    // Root repo `.vscode/` configuration (settings JSONC, keybindings, tasks, snippets)
+    fs.writeFileSync(
+      path.join(rootDir, '.vscode', 'settings.json'),
+      '{\n  // Org default settings\n  "editor.formatOnSave": true,\n  "[typescript]": { "editor.defaultFormatter": "esbenp.prettier-vscode" }\n}\n'
+    );
+    fs.writeFileSync(path.join(rootDir, '.vscode', 'keybindings.json'), '[{"key":"ctrl+alt+r","command":"repos.openPrBoard"}]\n');
+    fs.writeFileSync(path.join(rootDir, '.vscode', 'tasks.json'), '{"version":"2.0.0","tasks":[]}\n');
+    fs.writeFileSync(path.join(rootDir, '.vscode', 'snippets', 'team.code-snippets'), '{"log":{"prefix":"tlog","body":["console.log($1)"]}}\n');
+
+    // Root repo `.vscode/extensions.json` with 1 Marketplace ext + 1 unpublished org ext
+    fs.writeFileSync(
+      path.join(rootDir, '.vscode', 'extensions.json'),
+      JSON.stringify({
+        recommendations: ['esbenp.prettier-vscode', 'acme.internal-linter'],
+      }, null, 2)
+    );
+    fs.writeFileSync(path.join(rootDir, 'acme-root.code-workspace'), JSON.stringify({ folders: [] }));
+
+    // Create installed extensions in fake ~/.vscode/extensions
+    const makeInstalledExt = (folder: string, publisher: string, name: string, version: string) => {
+      const dir = path.join(extDir, folder);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ publisher, name, version, displayName: name, engines: { vscode: '^1.85.0' } })
+      );
+      fs.writeFileSync(path.join(dir, 'extension.js'), 'exports.activate = () => {};\n');
+      return dir;
+    };
+    const prettierDir = makeInstalledExt('esbenp.prettier-vscode-10.0.0', 'esbenp', 'prettier-vscode', '10.0.0');
+    const linterDir = makeInstalledExt('acme.internal-linter-0.4.0', 'acme', 'internal-linter', '0.4.0');
+    const privateToolDir = makeInstalledExt('acme.other-private-tool-0.2.0', 'acme', 'other-private-tool', '0.2.0');
+
+    fs.writeFileSync(
+      path.join(extDir, 'extensions.json'),
+      JSON.stringify([
+        {
+          identifier: { id: 'esbenp.prettier-vscode', uuid: 'gallery-uuid-123' },
+          version: '10.0.0',
+          location: { path: prettierDir, fsPath: prettierDir },
+          metadata: { id: 'gallery-uuid-123', publisherId: 'pub-1', source: 'gallery' },
+        },
+        {
+          identifier: { id: 'acme.internal-linter' },
+          version: '0.4.0',
+          location: { path: linterDir, fsPath: linterDir },
+          metadata: { source: 'vsix' },
+        },
+        {
+          identifier: { id: 'acme.other-private-tool' },
+          version: '0.2.0',
+          location: { path: privateToolDir, fsPath: privateToolDir },
+          metadata: {},
+        },
+      ], null, 2)
+    );
+
+    // Create mock `code` CLI executable (named `code` so isVsCodeLikeEditor recognizes it)
+    const mockCodePath = path.join(mockBinDir, 'code');
+    const mockScript = `#!/usr/bin/env bun
+import fs from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+const logFile = ${JSON.stringify(mockLogFile)};
+const stateFile = ${JSON.stringify(mockStateFile)};
+fs.appendFileSync(logFile, JSON.stringify(args) + '\\n');
+if (args.includes('--help')) {
+  console.log('  --profile <profileName>  Opens the workspace with the given profile');
+  process.exit(0);
+}
+const pIdx = args.indexOf('--profile');
+const profile = pIdx >= 0 ? args[pIdx + 1] : '__default__';
+const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : {};
+state[profile] = state[profile] || [];
+if (args.includes('--list-extensions')) {
+  console.log(state[profile].join('\\n'));
+  process.exit(0);
+}
+const iIdx = args.indexOf('--install-extension');
+if (iIdx >= 0) {
+  const target = args[iIdx + 1] || '';
+  if (target.endsWith('.vsix')) {
+    const buf = fs.readFileSync(target);
+    if (buf[0] !== 0x50 || buf[1] !== 0x4b) process.exit(1);
+    const id = path.basename(target, '.vsix');
+    if (!state[profile].includes(id)) state[profile].push(id);
+    fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+    process.exit(0);
+  }
+  if (target === 'esbenp.prettier-vscode') {
+    if (!state[profile].includes(target)) state[profile].push(target);
+    fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+    process.exit(0);
+  }
+  console.error('Extension not found on Marketplace: ' + target);
+  process.exit(1);
+}
+process.exit(0);
+`;
+    fs.writeFileSync(mockCodePath, mockScript, { mode: 0o755 });
+
+    try {
+      process.env.REPOS_DATA_DIR = dataDir;
+      process.env.REPOS_EDITOR_EXTENSIONS_DIR = extDir;
+      process.env.REPOS_EDITOR_USER_DIR = editorUserDir;
+
+      // 1. Discovery classifies gallery vs local unpublished accurately
+      const localList = discoverLocalInstalledExtensions(mockCodePath);
+      expect(localList.find((x) => x.id === 'esbenp.prettier-vscode')?.isLocalUnpublished).toBe(false);
+      expect(localList.find((x) => x.id === 'acme.internal-linter')?.isLocalUnpublished).toBe(true);
+      expect(localList.find((x) => x.id === 'acme.other-private-tool')?.isLocalUnpublished).toBe(true);
+
+      // 2. VSIX repacker builds valid PK zip
+      const checkVsix = path.join(profileBase, 'check.vsix');
+      expect(packExtensionDirToVsix(linterDir, checkVsix)).toBe(true);
+      expect(validateVsixHeader(new Uint8Array(fs.readFileSync(checkVsix)))).toBe(true);
+
+      const ctx = {
+        mode: 'root' as const,
+        rootDir,
+        rootName: 'acme-root',
+        rootIsGitRepo: true,
+        repoDir: rootDir,
+        repoName: 'acme-root',
+        inSubRepo: false,
+        config: normalizeConfig({ org: 'acme-org', editor: mockCodePath }, 'acme-root'),
+        workspaceFile: path.join(rootDir, 'acme-root.code-workspace'),
+        stateFile: path.join(profileBase, 'state.json'),
+        excludeFile: null,
+        needsRootRepoPrompt: false,
+      };
+
+      // 3. First sync creates org profile `acme-org`, installs Marketplace + BOTH unpublished local extensions
+      const first = syncOrgEditorProfile(ctx);
+      expect(first.found).toBe(true);
+      expect(first.editorAvailable).toBe(true);
+      expect(first.profileUsed).toBe(true);
+      expect(first.profileName).toBe('acme-org');
+      expect(first.failed).toEqual([]);
+      expect(first.installed).toContain('esbenp.prettier-vscode');
+      expect(first.installedLocal).toContain('acme.internal-linter');
+      expect(first.installedLocal).toContain('acme.other-private-tool');
+      expect(first.settingsSynced).toBe(true);
+      expect(first.syncedConfigFiles).toContain('settings.json');
+      expect(first.syncedConfigFiles).toContain('keybindings.json');
+      expect(first.syncedConfigFiles).toContain('tasks.json');
+      expect(first.syncedConfigFiles).toContain('snippets/team.code-snippets');
+
+      // Verify root `.vscode/` settings merged cleanly without wiping existing personal profile settings
+      const mergedProfileSettings = JSON.parse(fs.readFileSync(path.join(profileStorageDir, 'settings.json'), 'utf8'));
+      expect(mergedProfileSettings['workbench.colorTheme']).toBe('Default Dark Modern');
+      expect(mergedProfileSettings['editor.formatOnSave']).toBe(true);
+      expect(mergedProfileSettings['[typescript]']['editor.tabSize']).toBe(2);
+      expect(mergedProfileSettings['[typescript]']['editor.defaultFormatter']).toBe('esbenp.prettier-vscode');
+      expect(fs.existsSync(path.join(profileStorageDir, 'keybindings.json'))).toBe(true);
+      expect(fs.existsSync(path.join(profileStorageDir, 'tasks.json'))).toBe(true);
+      expect(fs.existsSync(path.join(profileStorageDir, 'snippets', 'team.code-snippets'))).toBe(true);
+
+      // 4. Second sync is idempotent (already present in profile)
+      const second = syncOrgEditorProfile(ctx);
+      expect(second.installed).toEqual([]);
+      expect(second.alreadyInstalled).toBe(2);
+
+      // 5. Known profile persisted for future `repos upgrade`
+      const known = loadKnownEditorProfiles();
+      expect(known.some((k) => k.profile === 'acme-org')).toBe(true);
+
+      // 6. openWorkspaceInEditor launches editor with `--profile acme-org -r <workspaceFile>`
+      const openMsg = openWorkspaceInEditor(ctx, { skipSyncProfile: true });
+      expect(openMsg).toContain('perfil "acme-org"');
+      // Wait briefly for detached mock child to flush its log
+      await new Promise((r) => setTimeout(r, 250));
+      const logLines = fs.readFileSync(mockLogFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]);
+      expect(
+        logLines.some(
+          (a) =>
+            a[0] === '--profile' &&
+            a[1] === 'acme-org' &&
+            a[2] === '-r' &&
+            a[3] === ctx.workspaceFile
+        )
+      ).toBe(true);
+
+      // 7. editorProfile: false disables profile isolation cleanly
+      const noProfRes = syncOrgEditorProfile({
+        ...ctx,
+        config: { ...ctx.config, editorProfile: false },
+      });
+      expect(noProfRes.profileUsed).toBe(false);
+      expect(noProfRes.profileName).toBeNull();
+    } finally {
+      if (prevDataDir === undefined) delete process.env.REPOS_DATA_DIR;
+      else process.env.REPOS_DATA_DIR = prevDataDir;
+      if (prevExtDir === undefined) delete process.env.REPOS_EDITOR_EXTENSIONS_DIR;
+      else process.env.REPOS_EDITOR_EXTENSIONS_DIR = prevExtDir;
+      if (prevUserDir === undefined) delete process.env.REPOS_EDITOR_USER_DIR;
+      else process.env.REPOS_EDITOR_USER_DIR = prevUserDir;
+    }
+  });
 });
 
 describe('compiled repos binary (non-TTY integration)', () => {
