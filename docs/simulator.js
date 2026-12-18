@@ -486,14 +486,18 @@
       },
       // Shell & TUI engine state
       shellLines: [
-        '<span class="t-dim">Simulador interactivo de repos v2.2.0 · Escribe un comando o usa los botones superiores.</span>',
+        '<span class="t-dim">Simulador interactivo de repos v2.2.1 · Escribe un comando o usa los botones superiores.</span>',
       ],
       inputBuf: '',
       cmdHistory: [],
       histIdx: -1,
       tui: null, // null = shell prompt mode; object = active Ink TUI view
       ext: {
+        sidebarView: 'explorer', // 'explorer' | 'circuit' | 'kanban' | 'review'
         circuitFilter: 'all', // 'all' | 'new' | 'infra' | 'pr'
+        circuitDrawer: null, // null | 'actions' | 'filter'
+        compareMode: 'guide', // 'guide' | 'split'
+        onlyBranch: false,
         selectedPrNumber: 42,
         fileIdx: 0,
         cursorLine: 4,
@@ -1148,14 +1152,39 @@
       });
     });
 
-    // Panel 1: Simulated VS Code Extension Circuit Graph inside Explorer Sidebar
-    renderVsCodeCircuitPanel();
+    // Update Activity Bar active state & sidebar layout according to selected VS Code DX section
+    const sidebarTitleEl = document.getElementById('sidebar-title-label');
+    const sbView = st.ext.sidebarView || 'explorer';
+    document.querySelectorAll('[data-act-view]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.actView === sbView);
+    });
+    if (sidebarTitleEl) {
+      sidebarTitleEl.textContent =
+        sbView === 'circuit' ? 'REPOS DX · CIRCUITO' :
+        sbView === 'kanban' ? 'REPOS DX · PR KANBAN' :
+        sbView === 'review' ? 'REPOS DX · VISOR PR' : 'EXPLORER';
+    }
+    if (explorerEl) {
+      explorerEl.style.display = sbView === 'explorer' ? '' : 'none';
+    }
+    if (circuitPanelEl) {
+      circuitPanelEl.style.display = sbView === 'explorer' ? 'none' : 'flex';
+      circuitPanelEl.classList.toggle('full-sidebar', sbView !== 'explorer');
+    }
+    if (sbView !== 'explorer') {
+      renderVsCodeCircuitPanel();
+    }
 
-    // Editor tabs (normal code files + VS Code Extension tabs)
+    // Editor tabs (normal code files + SINGLE central VS Code DX tab)
     const tabOrder = ['SearchBar.tsx', 'repos.config.json', '.repos.json', 'auto.json'];
+    const isDxOpen = st.activeFile === '__ext_board__' || st.activeFile === '__ext_explorer__';
     const extTabs = [
-      { id: '__ext_board__', label: '⚡ Tablero PRs' },
-      { id: '__ext_explorer__', label: `🔍 PR #${st.ext.selectedPrNumber} · Fantasma` },
+      {
+        id: st.activeFile === '__ext_explorer__' ? '__ext_explorer__' : '__ext_board__',
+        label: st.activeFile === '__ext_explorer__'
+          ? `⇄ Repos DX · PR #${st.ext.selectedPrNumber}`
+          : '⚡ Repos DX · Pull Requests',
+      },
     ];
     tabsEl.innerHTML =
       tabOrder
@@ -1167,7 +1196,7 @@
       extTabs
         .map(
           (et) =>
-            `<button class="editor-tab ${st.activeFile === et.id ? 'active' : ''}" data-tabfile="${et.id}">${esc(et.label)}</button>`
+            `<button class="editor-tab ${isDxOpen ? 'active' : ''}" data-tabfile="${et.id}" title="Pestaña central única de Repos DX">${esc(et.label)}</button>`
         )
         .join('');
 
@@ -1363,6 +1392,84 @@
 
   function renderVsCodeCircuitPanel() {
     if (!circuitPanelEl) return;
+    const sbView = st.ext.sidebarView || 'circuit';
+    const activeRepoObj = st.repos.find((r) => r.name === st.activeRepo) || st.repos[0];
+    const activeBranchName = activeRepoObj ? activeRepoObj.branch : 'feat/search-filter';
+
+    // Sidebar 2: PR Kanban lateral
+    if (sbView === 'kanban') {
+      const openPrs = st.prs.filter((p) => p.state === 'OPEN');
+      const mine = openPrs.filter((p) => !p.draft && p.inInbox);
+      circuitPanelEl.innerHTML =
+        `<div class="circuit-hd">` +
+          `<span>⌘ ${esc(st.activeRepo)} · ⎇ ${esc(activeBranchName)}</span>` +
+          `<button type="button" class="circuit-hd-btn" id="ext-open-board-btn">Central</button>` +
+        `</div>` +
+        `<div class="circuit-list" style="padding:6px;display:flex;flex-direction:column;gap:5px;">` +
+          openPrs.map((p) => {
+            const isCur = p.head === activeBranchName;
+            return `<div class="ext-card ${isCur ? 'cur-branch' : ''}" data-circuit-pr="${p.number}">` +
+              `<div class="ext-card-meta"><span style="color:#58a6ff;font-weight:600;">${esc(st.activeRepo)}</span><span>${isCur ? '<span class="ext-cur-br">● Rama</span> ' : ''}#${p.number}</span></div>` +
+              `<div class="ext-card-title">${esc(p.title)}</div>` +
+              `<div class="ext-card-meta"><span>${esc(p.head)} → ${esc(p.base)}</span></div>` +
+            `</div>`;
+          }).join('') +
+          `<div style="font-size:10px;color:#858585;padding-top:2px;">Míos: ${mine.length} · Total: ${openPrs.length}</div>` +
+        `</div>`;
+      document.getElementById('ext-open-board-btn')?.addEventListener('click', () => {
+        st.activeFile = '__ext_board__';
+        renderIDE();
+      });
+      circuitPanelEl.querySelectorAll('[data-circuit-pr]').forEach((el) => {
+        el.addEventListener('click', () => {
+          st.ext.selectedPrNumber = Number(el.dataset.circuitPr) || 42;
+          st.ext.sidebarView = 'review';
+          st.activeFile = '__ext_explorer__';
+          renderIDE();
+        });
+      });
+      return;
+    }
+
+    // Sidebar 3: Visor y Comparador PR lateral
+    if (sbView === 'review') {
+      const viewedSet = new Set(st.ext.viewed);
+      const fIdx = Math.min(st.ext.fileIdx, EXT_SMART_FILES.length - 1);
+      circuitPanelEl.innerHTML =
+        `<div class="circuit-hd">` +
+          `<span>PR #${st.ext.selectedPrNumber} · ${esc(st.activeRepo)}</span>` +
+          `<span style="display:flex;gap:3px;">` +
+            `<button type="button" class="c-chip ${st.ext.compareMode === 'guide' ? 'active' : ''}" data-sb-cmp="guide">◎ Guía</button>` +
+            `<button type="button" class="c-chip ${st.ext.compareMode === 'split' ? 'active' : ''}" data-sb-cmp="split">⇄ Split</button>` +
+          `</span>` +
+        `</div>` +
+        `<div class="circuit-list" style="padding:4px;">` +
+          `<div style="font-size:9.5px;color:#858585;padding:3px 4px;text-transform:uppercase;font-weight:700;">Archivos (${viewedSet.size}/${EXT_SMART_FILES.length} vistos)</div>` +
+          EXT_SMART_FILES.map((item, idx) => {
+            const isV = viewedSet.has(item.path);
+            return `<div class="ext-fitem ${idx === fIdx ? 'active' : ''} ${isV ? 'viewed' : ''}" data-sb-fidx="${idx}">` +
+              `<div style="display:flex;justify-content:space-between;gap:4px;"><strong style="font-size:10.5px;">${esc(item.name)}</strong><span class="c-tag ${item.badgeCls}">${esc(item.badge)}</span></div>` +
+            `</div>`;
+          }).join('') +
+        `</div>`;
+      circuitPanelEl.querySelectorAll('[data-sb-cmp]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          st.ext.compareMode = btn.dataset.sbCmp;
+          st.activeFile = '__ext_explorer__';
+          renderIDE();
+        });
+      });
+      circuitPanelEl.querySelectorAll('[data-sb-fidx]').forEach((el) => {
+        el.addEventListener('click', () => {
+          st.ext.fileIdx = Number(el.dataset.sbFidx) || 0;
+          st.activeFile = '__ext_explorer__';
+          renderIDE();
+        });
+      });
+      return;
+    }
+
+    // Sidebar 1: Compacted Repos DX · Circuito (2 rows + collapsible drawers)
     const f = st.ext.circuitFilter;
     const filtered = EXT_CIRCUIT_COMMITS.filter((c) => {
       if (f === 'new') return c.kind === 'new';
@@ -1392,7 +1499,7 @@
     const nodesHtml = filtered
       .map((c) => {
         const tagCls = c.kind === 'new' ? 'c-tag-new' : c.kind === 'infra' ? 'c-tag-infra' : '';
-        return `<div class="c-node ${c.head ? 'head' : ''}" data-circuit-pr="${c.pr || ''}" title="Clic para inspeccionar en Explorador PR">` +
+        return `<div class="c-node ${c.head ? 'head' : ''}" data-circuit-pr="${c.pr || ''}" title="Clic para inspeccionar en Visor PR">` +
           `<span class="c-subj">${esc(c.subj)}</span>` +
           `<span class="c-tag ${tagCls}">${esc(c.tag)}</span>` +
           (c.pr ? `<span class="c-tag c-tag-pr">#${c.pr}</span>` : '') +
@@ -1400,28 +1507,58 @@
       })
       .join('');
 
+    const actionsDrawer = st.ext.circuitDrawer === 'actions'
+      ? `<div class="circuit-drawer">` +
+          `<div style="font-size:9px;color:#858585;text-transform:uppercase;">Ramas &amp; Workspace</div>` +
+          `<div class="circuit-qa-grid">` +
+            `<button type="button" class="c-chip" data-ccli="repos branch">+ Rama</button>` +
+            `<button type="button" class="c-chip" data-ccli="repos commit">Commit</button>` +
+            `<button type="button" class="c-chip" data-ccli="repos sync">Sync</button>` +
+            `<button type="button" class="c-chip" data-ccli="repos focus">Focus</button>` +
+            `<button type="button" class="c-chip" data-ccli="repos copy">Copy</button>` +
+            `<button type="button" class="c-chip" data-ccli="repos pr br">PR br</button>` +
+          `</div>` +
+        `</div>`
+      : '';
+
+    const filterDrawer = st.ext.circuitDrawer === 'filter'
+      ? `<div class="circuit-filters">` +
+          `<button type="button" class="c-chip ${f === 'all' ? 'active' : ''}" data-cfilt="all">Todos</button>` +
+          `<button type="button" class="c-chip ${f === 'new' ? 'active' : ''}" data-cfilt="new">+Nuevos</button>` +
+          `<button type="button" class="c-chip ${f === 'infra' ? 'active' : ''}" data-cfilt="infra">⚙ Infra</button>` +
+          `<button type="button" class="c-chip ${f === 'pr' ? 'active' : ''}" data-cfilt="pr">PRs</button>` +
+        `</div>`
+      : '';
+
     circuitPanelEl.innerHTML =
       `<div class="circuit-hd">` +
-        `<span>▾ REPOS · CIRCUITO</span>` +
-        `<button type="button" class="circuit-hd-btn" id="ext-open-board-btn">Tablero PRs</button>` +
+        `<span>${esc(st.activeRepo)} · ⎇ ${esc(activeBranchName)}</span>` +
+        `<span style="display:flex;gap:3px;">` +
+          `<button type="button" class="c-chip ${st.ext.circuitDrawer === 'actions' ? 'active' : ''}" id="ext-cdraw-act" title="Acciones agrupadas">⚡</button>` +
+          `<button type="button" class="c-chip ${st.ext.circuitDrawer === 'filter' || f !== 'all' ? 'active' : ''}" id="ext-cdraw-flt" title="Buscar y filtrar">⌕</button>` +
+          (staleCount > 0 ? `<button type="button" class="c-chip" id="ext-stale-mini" style="color:#e3b341;" title="${staleCount} ramas sin remoto">⚠ ${staleCount}</button>` : '') +
+        `</span>` +
       `</div>` +
-      `<div class="circuit-filters">` +
-        `<button type="button" class="c-chip ${f === 'all' ? 'active' : ''}" data-cfilt="all">Todos</button>` +
-        `<button type="button" class="c-chip ${f === 'new' ? 'active' : ''}" data-cfilt="new">+Nuevos</button>` +
-        `<button type="button" class="c-chip ${f === 'infra' ? 'active' : ''}" data-cfilt="infra">⚙ Infra</button>` +
-        `<button type="button" class="c-chip ${f === 'pr' ? 'active' : ''}" data-cfilt="pr">PRs</button>` +
-      `</div>` +
-      (staleCount > 0
-        ? `<div class="circuit-stale-mini" id="ext-stale-mini"><span>⚠ ${staleCount} sin remoto</span><strong>PR br →</strong></div>`
-        : '') +
+      actionsDrawer +
+      filterDrawer +
       `<div class="circuit-list">${svgHtml}${nodesHtml}</div>`;
 
-    document.getElementById('ext-open-board-btn')?.addEventListener('click', () => {
-      st.activeFile = '__ext_board__';
-      renderIDE();
+    document.getElementById('ext-cdraw-act')?.addEventListener('click', () => {
+      st.ext.circuitDrawer = st.ext.circuitDrawer === 'actions' ? null : 'actions';
+      renderVsCodeCircuitPanel();
+    });
+    document.getElementById('ext-cdraw-flt')?.addEventListener('click', () => {
+      st.ext.circuitDrawer = st.ext.circuitDrawer === 'filter' ? null : 'filter';
+      renderVsCodeCircuitPanel();
     });
     document.getElementById('ext-stale-mini')?.addEventListener('click', () => {
       openPrBrTui('pr');
+    });
+    circuitPanelEl.querySelectorAll('[data-ccli]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.ext.circuitDrawer = null;
+        runShellCommand(btn.dataset.ccli);
+      });
     });
     circuitPanelEl.querySelectorAll('[data-cfilt]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1433,6 +1570,7 @@
       el.addEventListener('click', () => {
         const prNum = Number(el.dataset.circuitPr) || 42;
         st.ext.selectedPrNumber = prNum;
+        st.ext.sidebarView = 'review';
         st.activeFile = '__ext_explorer__';
         renderIDE();
       });
@@ -1440,7 +1578,11 @@
   }
 
   function renderVsCodePrBoardView() {
-    const openPrs = st.prs.filter((p) => p.state === 'OPEN');
+    const activeRepoObj = st.repos.find((r) => r.name === st.activeRepo) || st.repos[0];
+    const activeBranchName = activeRepoObj ? activeRepoObj.branch : 'feat/search-filter';
+    const openPrs = st.prs
+      .filter((p) => p.state === 'OPEN')
+      .filter((p) => !st.ext.onlyBranch || p.head === activeBranchName);
     const cols = [
       { id: 'drafts', title: 'Borradores', items: openPrs.filter((p) => p.draft), showNew: true },
       { id: 'progress', title: 'En proceso', items: openPrs.filter((p) => !p.draft && !p.inInbox && !p.reviewer) },
@@ -1454,13 +1596,15 @@
           ? '<div style="color:#858585;font-size:10.5px;text-align:center;padding:8px;">Sin PRs</div>'
           : col.items
               .map((p, idx) => {
+                const isCur = p.head === activeBranchName;
                 const ci = idx % 2 === 0 ? '<span class="ext-ci ext-ci-ok">✓ CI</span>' : '<span class="ext-ci ext-ci-pend">⏳ CI</span>';
                 const conf = p.number === 39 ? '<span class="ext-ci ext-ci-fail">⚠ Conflictos</span>' : '';
-                return `<div class="ext-card" data-ext-open-pr="${p.number}">` +
-                  `<div class="ext-card-meta"><span style="color:#58a6ff;font-weight:600;">frontend-web</span><span>#${p.number} · @${esc(p.author)}</span></div>` +
+                const curBadge = isCur ? '<span class="ext-cur-br">● Rama actual</span>' : '';
+                return `<div class="ext-card ${isCur ? 'cur-branch' : ''}" data-ext-open-pr="${p.number}">` +
+                  `<div class="ext-card-meta"><span style="color:#58a6ff;font-weight:600;">${esc(st.activeRepo)}</span><span>#${p.number} · @${esc(p.author)}</span></div>` +
                   `<div class="ext-card-title">${esc(p.title)}</div>` +
                   `<div class="ext-card-meta"><span>${esc(p.head)} → ${esc(p.base)}</span></div>` +
-                  `<div style="display:flex;gap:4px;flex-wrap:wrap;">${ci}${conf}</div>` +
+                  `<div style="display:flex;gap:4px;flex-wrap:wrap;">${curBadge}${ci}${conf}</div>` +
                 `</div>`;
               })
               .join('');
@@ -1475,14 +1619,25 @@
     codeViewEl.innerHTML =
       `<div class="ext-view">` +
         `<div class="ext-topbar">` +
-          `<strong>Panel 2 · Tablero Kanban de PRs (clic en cualquier tarjeta para abrir el Asistente Fantasma)</strong>` +
-          `<button type="button" class="ext-btn ext-btn-primary" id="ext-jump-ghost">Abrir Explorador PR #42 →</button>` +
+          `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
+            `<strong>Repos DX · PR Kanban</strong>` +
+            `<span class="c-tag c-tag-pr">⎇ ${esc(activeBranchName)}</span>` +
+          `</div>` +
+          `<div style="display:flex;gap:5px;flex-wrap:wrap;">` +
+            `<button type="button" class="ext-btn ${st.ext.onlyBranch ? 'ext-btn-primary' : ''}" id="ext-only-branch">Solo rama actual</button>` +
+            `<button type="button" class="ext-btn ext-btn-primary" id="ext-jump-ghost">Abrir Visor PR #42 →</button>` +
+          `</div>` +
         `</div>` +
         `<div class="ext-kanban">${colsHtml}</div>` +
       `</div>`;
 
+    document.getElementById('ext-only-branch')?.addEventListener('click', () => {
+      st.ext.onlyBranch = !st.ext.onlyBranch;
+      renderIDE();
+    });
     document.getElementById('ext-jump-ghost')?.addEventListener('click', () => {
       st.ext.selectedPrNumber = 42;
+      st.ext.sidebarView = 'review';
       st.activeFile = '__ext_explorer__';
       renderIDE();
     });
@@ -1492,6 +1647,7 @@
     codeViewEl.querySelectorAll('[data-ext-open-pr]').forEach((el) => {
       el.addEventListener('click', () => {
         st.ext.selectedPrNumber = Number(el.dataset.extOpenPr) || 42;
+        st.ext.sidebarView = 'review';
         st.activeFile = '__ext_explorer__';
         renderIDE();
       });
@@ -1589,12 +1745,32 @@
         `</div>`;
     }
 
+    const viewportHtml = st.ext.compareMode === 'split'
+      ? `<div class="ext-split">` +
+          f.lines.map((txt, idx) => {
+            const ln = idx + 1;
+            const isCur = ln === st.ext.cursorLine;
+            const isChg = f.kind === 'added' || changedSet.has(ln);
+            const isDel = f.kind === 'deleted';
+            const hunkMatch = f.hunks.find((h) => h.changedLines.includes(ln));
+            const leftTxt = f.kind === 'added' ? '' : (hunkMatch ? (hunkMatch.before.split('\n')[0] || txt) : txt);
+            const rightTxt = isDel ? '' : txt;
+            return `<div class="ext-split-row ${isCur ? 'cur' : ''}" data-ext-line="${ln}">` +
+              `<div class="ext-split-cell ${isDel || hunkMatch ? 'del' : f.kind === 'added' ? 'empty' : ''}"><span class="ext-ln-num">${f.kind === 'added' ? '' : ln}</span><span>${esc(leftTxt)}</span></div>` +
+              `<div class="ext-split-cell ${isChg && !isDel ? 'add' : isDel ? 'empty' : ''}"><span class="ext-ln-num">${isDel ? '' : ln}</span><span>${esc(rightTxt)}</span></div>` +
+            `</div>`;
+          }).join('') +
+        `</div>`
+      : `<div class="ext-code-lines">${linesHtml}</div>`;
+
     codeViewEl.innerHTML =
       `<div class="ext-view">` +
         `<div class="ext-topbar">` +
           `<div style="display:flex;align-items:center;gap:6px;">` +
             `<button type="button" class="ext-btn" id="ext-back-board">← Tablero PRs</button>` +
-            `<strong>PR #${st.ext.selectedPrNumber} · Explorador Granular</strong>` +
+            `<strong>PR #${st.ext.selectedPrNumber} · Visor y Comparador</strong>` +
+            `<button type="button" class="ext-btn ${st.ext.compareMode === 'guide' ? 'ext-btn-primary' : ''}" data-ext-cmp="guide">◎ Guía</button>` +
+            `<button type="button" class="ext-btn ${st.ext.compareMode === 'split' ? 'ext-btn-primary' : ''}" data-ext-cmp="split">⇄ Lado a Lado</button>` +
           `</div>` +
           `<div style="display:flex;gap:5px;">` +
             `<button type="button" class="ext-btn ext-btn-primary" id="ext-pr-approve">✓ Integrar (Squash)</button>` +
@@ -1619,7 +1795,7 @@
                 : '') +
             `</div>` +
             `<div class="ext-code-wrap">` +
-              `<div class="ext-code-lines">${linesHtml}</div>` +
+              viewportHtml +
               `<div class="ext-minimap">${mmTicks}</div>` +
             `</div>` +
           `</div>` +
@@ -1628,8 +1804,15 @@
       `</div>`;
 
     document.getElementById('ext-back-board')?.addEventListener('click', () => {
+      st.ext.sidebarView = 'kanban';
       st.activeFile = '__ext_board__';
       renderIDE();
+    });
+    codeViewEl.querySelectorAll('[data-ext-cmp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.ext.compareMode = btn.dataset.extCmp;
+        renderIDE();
+      });
     });
     document.getElementById('ext-pr-approve')?.addEventListener('click', () => {
       st.ext.toast = `✓ PR #${st.ext.selectedPrNumber} integrado (squash) vía repos pr inbox.`;
@@ -2654,7 +2837,7 @@
     }
     if (cmd === 'help' || (cmd === 'repos' && (parts[1] === 'help' || parts[1] === '--help' || parts[1] === '-h'))) {
       st.shellLines.push(
-        '<span class="t-bold t-cyan">repos v2.2.0</span> — Comandos disponibles en el simulador:\n' +
+        '<span class="t-bold t-cyan">repos v2.2.1</span> — Comandos disponibles en el simulador:\n' +
         '  <span class="t-cyan">repos</span>                        Panel multi-repositorio ([Vista] · [Descargar] · [Acciones] por categorías)\n' +
         '  <span class="t-cyan">repos branch</span>                 Selector interactivo de ramas (cambiar / borrar / Ctrl+N crear)\n' +
         '  <span class="t-cyan">repos new branch [rama]</span>      Crea rama + PR draft (equivalente a repos branch new)\n' +
@@ -2713,7 +2896,7 @@
       return;
     }
     if (sub === '--version' || sub === '-v') {
-      st.shellLines.push('2.2.0');
+      st.shellLines.push('2.2.1');
       renderAll();
       return;
     }
@@ -3033,18 +3216,18 @@
         checked: true,
         updated: false,
         upToDate: true,
-        currentVersion: '2.2.0',
-        latestVersion: '2.2.0',
+        currentVersion: '2.2.1',
+        latestVersion: '2.2.1',
         mode: 'binary',
         autoUpdateIntervalHours: 6,
       };
       if (hasJson) {
         st.shellLines.push(`<span class="t-green">${esc(JSON.stringify({ ok: true, data: payload }, null, 2))}</span>`);
       } else if (checkOnly) {
-        st.shellLines.push('<span class="t-green">✓ repos v2.2.0 está actualizado (última release: v2.2.0).</span>');
+        st.shellLines.push('<span class="t-green">✓ repos v2.2.1 está actualizado (última release: v2.2.1).</span>');
         st.shellLines.push('<span class="t-dim">ℹ Auto-actualización discreta activa en segundo plano cada 6h (REPOS_NO_AUTO_UPDATE=1 para desactivar).</span>');
       } else {
-        st.shellLines.push('<span class="t-green">✓ repos v2.2.0 ya está en la última versión.</span>');
+        st.shellLines.push('<span class="t-green">✓ repos v2.2.1 ya está en la última versión.</span>');
       }
       renderAll();
       return;
@@ -3327,7 +3510,7 @@
             t.overlay = 'log';
             t.logTitle = 'Actualización de repos';
             t.logLines = [
-              '✓ repos v2.2.0 ya está en la última versión.',
+              '✓ repos v2.2.1 ya está en la última versión.',
               'ℹ La CLI comprueba y aplica actualizaciones discretamente en segundo plano cada 6h.',
             ];
           } else if (act.id === 'config') {
@@ -4060,15 +4243,34 @@
     });
   });
 
-  // VS Code Extension demo launchers (Tablero PRs / Explorador Fantasma)
+  // VS Code DX Activity Bar interactive switcher
+  document.querySelectorAll('[data-act-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const view = btn.dataset.actView || 'explorer';
+      st.ext.sidebarView = view;
+      if (view === 'kanban') st.activeFile = '__ext_board__';
+      else if (view === 'review') st.activeFile = '__ext_explorer__';
+      renderIDE();
+    });
+  });
+
+  // VS Code Extension demo launchers (Circuito / PR Kanban / Visor y Comparador)
   document.querySelectorAll('[data-ext-launch]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.extLaunch;
       const simSection = document.getElementById('simulador');
       if (simSection) simSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      st.activeFile = target === 'board' ? '__ext_board__' : '__ext_explorer__';
-      st.ext.fileIdx = 0;
-      st.ext.cursorLine = 6;
+      if (target === 'circuit') {
+        st.ext.sidebarView = 'circuit';
+      } else if (target === 'board') {
+        st.ext.sidebarView = 'kanban';
+        st.activeFile = '__ext_board__';
+      } else {
+        st.ext.sidebarView = 'review';
+        st.activeFile = '__ext_explorer__';
+        st.ext.fileIdx = 0;
+        st.ext.cursorLine = 6;
+      }
       renderIDE();
     });
   });

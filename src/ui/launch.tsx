@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Box, render, useApp, useStdout } from 'ink';
 import { PullConflictContext } from '../core/branch.ts';
 import { CopyOperationMode, ExecuteCopyResult, ResolvedCopyTarget } from '../core/copy.ts';
+import path from 'node:path';
+import { writeDxContext } from '../core/dxContext.ts';
 import { gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
 import { triggerNxAutoInstall } from '../core/nx.ts';
 import { openRepoTerminal } from '../core/repos.ts';
@@ -154,7 +156,14 @@ export async function runRepoDashboard(ctx: WorkspaceContext): Promise<void> {
     triggerNxAutoInstall(baseDir);
     const branch = getCurrentBranch(baseDir);
     const focus = branch ? focusSubfolderFor(ctx, action.repo, branch, loadState(ctx)) : null;
-    const targetDir = focus ? `${baseDir}/${focus}` : baseDir;
+    const targetDir = focus ? path.join(baseDir, focus) : baseDir;
+    writeDxContext({
+      repoDir: baseDir,
+      repoName: action.repo,
+      targetDir,
+      branch,
+      source: 'tui-t',
+    });
     if (!writeCdTarget(targetDir)) {
       openRepoTerminal(ctx, action.repo);
     }

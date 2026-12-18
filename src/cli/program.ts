@@ -49,6 +49,7 @@ import {
 } from '../core/configManager.ts';
 import { generateDocsGuide } from '../core/docs.ts';
 import { buildFixActionsForReport, diagnoseRepository } from '../core/doctor.ts';
+import { writeDxContext } from '../core/dxContext.ts';
 import { git, gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
 import { runNxRootInstallSync, triggerNxAutoInstall } from '../core/nx.ts';
 import {
@@ -183,6 +184,7 @@ export function buildProgram(): Command {
     if (name === '__nx-sync' || name === '__self-update' || name === 'shell-init') return;
     if (name !== 'help' && name !== 'upgrade') {
       triggerSilentSelfUpdate();
+      writeDxContext({ targetDir: process.cwd(), source: 'cli' });
     }
     if (name === 'help' || name === 'setup' || name === 'upgrade') return;
     const g = program.opts<{ skipSetup?: boolean }>();

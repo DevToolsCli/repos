@@ -23,21 +23,87 @@ declare module 'vscode' {
     readonly index: number;
   }
 
+  export class Position {
+    readonly line: number;
+    readonly character: number;
+    constructor(line: number, character: number);
+  }
+
+  export class Range {
+    readonly start: Position;
+    readonly end: Position;
+    constructor(startLine: number, startCharacter: number, endLine: number, endCharacter: number);
+    constructor(start: Position, end: Position);
+  }
+
+  export class ThemeColor {
+    constructor(id: string);
+  }
+
+  export class MarkdownString {
+    value: string;
+    isTrusted?: boolean;
+    constructor(value?: string);
+    appendMarkdown(value: string): MarkdownString;
+    appendCodeblock(value: string, language?: string): MarkdownString;
+  }
+
+  export class Hover {
+    contents: MarkdownString | string;
+    range?: Range;
+    constructor(contents: MarkdownString | string, range?: Range);
+  }
+
+  export interface TextEditorDecorationType extends Disposable {
+    readonly key: string;
+  }
+
+  export interface DecorationOptions {
+    range: Range;
+    hoverMessage?: MarkdownString | string;
+    renderOptions?: {
+      after?: {
+        contentText?: string;
+        color?: string | ThemeColor;
+        margin?: string;
+        fontStyle?: string;
+      };
+    };
+  }
+
   export interface TextDocument {
     readonly uri: Uri;
     readonly fileName: string;
+    readonly lineCount: number;
+    lineAt(line: number): { readonly text: string; readonly range: Range };
     getText(): string;
   }
 
   export interface TextEditor {
     readonly document: TextDocument;
+    setDecorations(decorationType: TextEditorDecorationType, rangesOrOptions: readonly (Range | DecorationOptions)[]): void;
+  }
+
+  export interface TerminalShellIntegration {
+    readonly cwd?: Uri;
   }
 
   export interface Terminal {
     readonly name: string;
+    readonly shellIntegration?: TerminalShellIntegration;
     show(preserveFocus?: boolean): void;
     sendText(text: string, addNewLine?: boolean): void;
     dispose(): void;
+  }
+
+  export interface TerminalShellIntegrationChangeEvent {
+    readonly terminal: Terminal;
+    readonly shellIntegration: TerminalShellIntegration;
+  }
+
+  export interface TerminalShellExecutionEvent {
+    readonly terminal: Terminal;
+    readonly shellIntegration: TerminalShellIntegration;
   }
 
   export interface StatusBarItem extends Disposable {
@@ -94,9 +160,29 @@ declare module 'vscode' {
   export interface WebviewPanel extends Disposable {
     readonly webview: Webview;
     title: string;
+    iconPath?: Uri | { light: Uri; dark: Uri };
     readonly visible: boolean;
+    readonly viewColumn?: ViewColumn;
     reveal(viewColumn?: ViewColumn, preserveFocus?: boolean): void;
     onDidDispose: (listener: () => any) => Disposable;
+  }
+
+  export interface WebviewPanelSerializer<T = unknown> {
+    deserializeWebviewPanel(webviewPanel: WebviewPanel, state: T): Thenable<void> | void;
+  }
+
+  export interface Tab {
+    readonly label: string;
+    readonly input: unknown;
+  }
+
+  export interface TabGroup {
+    readonly tabs: readonly Tab[];
+  }
+
+  export interface TabGroups {
+    readonly all: readonly TabGroup[];
+    close(tab: Tab | readonly Tab[], preserveFocus?: boolean): Thenable<boolean>;
   }
 
   export interface ExtensionContext {
@@ -150,7 +236,35 @@ declare module 'vscode' {
 
   export namespace window {
     export const activeTextEditor: TextEditor | undefined;
+    export const visibleTextEditors: readonly TextEditor[];
+    export const activeTerminal: Terminal | undefined;
     export function onDidChangeActiveTextEditor(listener: (editor: TextEditor | undefined) => any): Disposable;
+    export function onDidChangeVisibleTextEditors(listener: (editors: readonly TextEditor[]) => any): Disposable;
+    export function createTextEditorDecorationType(options: {
+      after?: {
+        color?: string | ThemeColor;
+        margin?: string;
+        fontStyle?: string;
+      };
+      isWholeLine?: boolean;
+    }): TextEditorDecorationType;
+    export const onDidChangeActiveTerminal:
+      | ((listener: (terminal: Terminal | undefined) => any) => Disposable)
+      | undefined;
+    export const onDidChangeTerminalShellIntegration:
+      | ((listener: (event: TerminalShellIntegrationChangeEvent) => any) => Disposable)
+      | undefined;
+    export const onDidStartTerminalShellExecution:
+      | ((listener: (event: TerminalShellExecutionEvent) => any) => Disposable)
+      | undefined;
+    export const onDidEndTerminalShellExecution:
+      | ((listener: (event: TerminalShellExecutionEvent) => any) => Disposable)
+      | undefined;
+    export const tabGroups: TabGroups | undefined;
+    export function registerWebviewPanelSerializer(
+      viewType: string,
+      serializer: WebviewPanelSerializer
+    ): Disposable;
     export function registerWebviewViewProvider(
       viewId: string,
       provider: WebviewViewProvider,
@@ -177,6 +291,15 @@ declare module 'vscode' {
       options?: { placeHolder?: string }
     ): Thenable<T | undefined>;
     export function showTextDocument(doc: TextDocument, options?: { preview?: boolean }): Thenable<TextEditor>;
+  }
+
+  export namespace languages {
+    export function registerHoverProvider(
+      selector: { scheme?: string; language?: string; pattern?: string },
+      provider: {
+        provideHover(document: TextDocument, position: Position): Hover | undefined | Thenable<Hover | undefined>;
+      }
+    ): Disposable;
   }
 
   export namespace commands {

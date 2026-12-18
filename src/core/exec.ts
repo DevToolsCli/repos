@@ -1,6 +1,7 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { writeDxContext } from './dxContext.ts';
 
 export const IS_WIN = process.platform === 'win32';
 
@@ -145,6 +146,7 @@ export function openInEditor(editor: string, cwd: string, targets: string[], det
 }
 
 export function writeCdTarget(dir: string): boolean {
+  writeDxContext({ targetDir: dir, source: 'cd' });
   const cdFile = process.env.REPOS_CD_FILE;
   if (!cdFile) return false;
   try {

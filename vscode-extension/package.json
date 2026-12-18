@@ -1,8 +1,8 @@
 {
   "name": "devtoolscli-repos",
-  "displayName": "repos — Multi-Repo Circuit Graph & Smart PR Explorer",
-  "description": "Panel lateral en el Explorador con grafo de ramas/commits/PR en estilo circuito (compatible con multi-root .code-workspace), tablero Kanban de PRs y explorador granular con asistente inteligente de cambios y ventanas fantasma.",
-  "version": "2.2.0",
+  "displayName": "repos DX — Multi-Repo Circuit Graph & Smart PR Explorer",
+  "description": "Panel DX en la barra lateral de VS Code con grafo de ramas/commits/PR en forma de circuito (compatible con multi-root .code-workspace), tablero Kanban de PRs nativo y explorador granular con ventanas fantasma.",
+  "version": "2.2.1",
   "publisher": "devtoolscli",
   "license": "MIT",
   "repository": {
@@ -27,55 +27,103 @@
     "repos"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:repos.prBoard"
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "repos-dx",
+          "title": "Repos DX · Circuito",
+          "icon": "media/activity-icon.svg"
+        },
+        {
+          "id": "repos-pr-board",
+          "title": "Repos DX · PR Kanban",
+          "icon": "media/kanban-icon.svg"
+        },
+        {
+          "id": "repos-pr-review",
+          "title": "Repos DX · Visor y Comparador PR",
+          "icon": "media/review-icon.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "repos-dx": [
         {
           "type": "webview",
           "id": "repos.circuitView",
-          "name": "Repos · Circuito",
-          "contextualTitle": "Repos · Circuito de Ramas y PRs"
+          "name": "Circuito de Ramas y PRs",
+          "contextualTitle": "Repos DX · Circuito"
+        }
+      ],
+      "repos-pr-board": [
+        {
+          "type": "webview",
+          "id": "repos.prSidebarView",
+          "name": "Tablero Kanban de PRs",
+          "contextualTitle": "Repos DX · PR Kanban"
+        }
+      ],
+      "repos-pr-review": [
+        {
+          "type": "webview",
+          "id": "repos.prReviewSidebarView",
+          "name": "Visor PR · Commits y Cambios",
+          "contextualTitle": "Repos DX · Visor PR"
         }
       ]
     },
     "commands": [
       {
         "command": "repos.openPrBoard",
-        "title": "Repos: Abrir Tablero de PRs",
-        "category": "Repos"
+        "title": "Abrir Panel DX de PRs",
+        "category": "Repos DX",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "repos.openPrReview",
+        "title": "Abrir Visor y Comparador PR con Guía",
+        "category": "Repos DX",
+        "icon": "$(diff)"
       },
       {
         "command": "repos.refreshCircuit",
-        "title": "Repos: Actualizar Circuito de Ramas",
-        "category": "Repos"
+        "title": "Actualizar Circuito de Ramas",
+        "category": "Repos DX",
+        "icon": "$(refresh)"
       },
       {
         "command": "repos.runCliCommand",
-        "title": "Repos: Ejecutar comando CLI...",
-        "category": "Repos"
+        "title": "Ejecutar comando CLI...",
+        "category": "Repos DX",
+        "icon": "$(terminal)"
       },
       {
         "command": "repos.openCopyExplorer",
-        "title": "Repos: Copiar / Mover archivos (repos copy)",
-        "category": "Repos"
+        "title": "Copiar / Mover archivos (repos copy)",
+        "category": "Repos DX",
+        "icon": "$(files)"
       },
       {
         "command": "repos.pruneStaleBranches",
-        "title": "Repos: Limpiar ramas sin remoto (repos pr br)",
-        "category": "Repos"
+        "title": "Limpiar ramas sin remoto (repos pr br)",
+        "category": "Repos DX",
+        "icon": "$(trash)"
       },
       {
         "command": "repos.copyFromExplorer",
-        "title": "Repos: Copiar / Mover a otra rama o repo...",
-        "category": "Repos"
+        "title": "Repos DX: Copiar / Mover a otra rama o repo...",
+        "icon": "$(files)"
       },
       {
         "command": "repos.focusQuickPick",
-        "title": "Repos: Gestionar focus de carpeta",
-        "category": "Repos"
+        "title": "Gestionar focus de carpeta",
+        "category": "Repos DX",
+        "icon": "$(target)"
       }
     ],
     "menus": {
@@ -85,9 +133,19 @@
           "group": "repos@1"
         }
       ],
-      "view/title": [
+      "editor/title": [
         {
           "command": "repos.openPrBoard",
+          "group": "navigation@1"
+        },
+        {
+          "command": "repos.openPrReview",
+          "group": "navigation@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "repos.openCopyExplorer",
           "when": "view == repos.circuitView",
           "group": "navigation@1"
         },
@@ -95,6 +153,16 @@
           "command": "repos.refreshCircuit",
           "when": "view == repos.circuitView",
           "group": "navigation@2"
+        },
+        {
+          "command": "repos.openPrBoard",
+          "when": "view == repos.prSidebarView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "repos.openPrReview",
+          "when": "view == repos.prReviewSidebarView",
+          "group": "navigation@1"
         }
       ]
     },

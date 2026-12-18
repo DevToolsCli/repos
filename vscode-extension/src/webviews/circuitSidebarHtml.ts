@@ -5,7 +5,7 @@ export function buildCircuitSidebarHtml(nonce: string): string {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Repos · Circuito</title>
+  <title>Repos DX · Circuito</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -23,14 +23,14 @@ export function buildCircuitSidebarHtml(nonce: string): string {
       z-index: 20;
       background: var(--vscode-sideBar-background);
       border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));
-      padding: 8px;
+      padding: 6px 8px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
     }
     .repo-bar {
       display: flex;
-      gap: 6px;
+      gap: 4px;
       align-items: center;
     }
     .repo-select, .filter-input {
@@ -39,67 +39,149 @@ export function buildCircuitSidebarHtml(nonce: string): string {
       background: var(--vscode-dropdown-background);
       color: var(--vscode-dropdown-foreground);
       border: 1px solid var(--vscode-dropdown-border, rgba(128,128,128,0.35));
-      border-radius: 4px;
-      padding: 4px 6px;
+      border-radius: 3px;
+      padding: 3px 6px;
       font-size: 11.5px;
       font-family: inherit;
+      height: 24px;
     }
     .filter-input {
       background: var(--vscode-input-background);
       color: var(--vscode-input-foreground);
     }
-    .icon-btn {
+    .tool-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 6px;
       background: var(--vscode-button-secondaryBackground);
       color: var(--vscode-button-secondaryForeground);
-      border: 1px solid rgba(128,128,128,0.25);
-      border-radius: 4px;
-      padding: 4px 7px;
+      border: 1px solid var(--vscode-contrastBorder, rgba(128,128,128,0.25));
+      border-radius: 3px;
       cursor: pointer;
-      font-size: 11px;
+      font-size: 11.5px;
+      font-family: inherit;
       white-space: nowrap;
     }
-    .icon-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    .pr-cta {
+    .tool-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
+    .tool-btn.active {
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+      border-color: transparent;
+    }
+    .tool-dot {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--vscode-focusBorder, #3794ff);
+    }
+    .tool-btn.active .tool-dot {
+      background: var(--vscode-button-foreground);
+    }
+    .meta-strip {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      width: 100%;
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
-      border: none;
-      border-radius: 4px;
-      padding: 6px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
+      font-size: 10.5px;
+      color: var(--vscode-descriptionForeground);
+      min-height: 18px;
+      padding: 0 1px;
     }
-    .pr-cta:hover { background: var(--vscode-button-hoverBackground); }
-    .pr-cta-badges { display: flex; gap: 4px; font-size: 10.5px; }
-    .pill {
+    .meta-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .meta-branch {
+      font-family: var(--vscode-editor-font-family, monospace);
+      color: var(--vscode-foreground);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 120px;
+    }
+    .meta-right {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .micro-pill {
       display: inline-flex;
       align-items: center;
-      padding: 1px 6px;
+      gap: 3px;
+      padding: 1px 5px;
       border-radius: 3px;
-      font-size: 10.5px;
-      font-weight: 600;
-      line-height: 1.4;
+      font-size: 10px;
+      font-family: var(--vscode-editor-font-family, monospace);
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      color: var(--vscode-foreground);
+      cursor: pointer;
       white-space: nowrap;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .pill-assigned { background: #d29922; color: #111; }
-    .pill-open { background: rgba(255,255,255,0.2); color: inherit; }
+    .micro-pill:hover { border-color: var(--vscode-focusBorder); }
+    .micro-pill.focus { color: var(--vscode-textLink-foreground, #3794ff); }
+    .micro-pill.warn {
+      background: rgba(210, 153, 34, 0.16);
+      border-color: rgba(210, 153, 34, 0.5);
+      color: #e3b341;
+      font-weight: 600;
+    }
+    .micro-pill.filter {
+      background: rgba(71, 158, 245, 0.18);
+      border-color: var(--vscode-focusBorder, #479ef5);
+      color: var(--vscode-foreground);
+    }
+    .drawer {
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.24));
+      border-radius: 3px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .action-group {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .group-lbl {
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--vscode-descriptionForeground);
+      padding-left: 1px;
+    }
     .quick-actions {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 4px;
     }
     .qa-btn {
-      background: var(--vscode-editor-background);
+      background: var(--vscode-sideBar-background);
       color: var(--vscode-foreground);
-      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.24));
-      border-radius: 4px;
-      padding: 4px 4px;
-      font-size: 11px;
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.26));
+      border-radius: 3px;
+      padding: 3px 4px;
+      font-size: 10.5px;
+      font-family: inherit;
       cursor: pointer;
       text-align: center;
       overflow: hidden;
@@ -110,57 +192,33 @@ export function buildCircuitSidebarHtml(nonce: string): string {
       border-color: var(--vscode-focusBorder);
       background: var(--vscode-list-hoverBackground);
     }
-    .filter-chips {
+    .search-row {
       display: flex;
       gap: 4px;
+      align-items: center;
+    }
+    .filter-chips {
+      display: flex;
+      gap: 3px;
       flex-wrap: wrap;
     }
     .fchip {
-      background: var(--vscode-editor-background);
+      background: var(--vscode-sideBar-background);
       color: var(--vscode-descriptionForeground);
       border: 1px solid rgba(128,128,128,0.26);
       border-radius: 3px;
-      padding: 2px 6px;
-      font-size: 10.5px;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-family: inherit;
       cursor: pointer;
     }
     .fchip.active {
       background: rgba(71, 158, 245, 0.22);
-      border-color: #479ef5;
+      border-color: var(--vscode-focusBorder, #479ef5);
       color: var(--vscode-foreground);
       font-weight: 600;
     }
-    .stale-alert {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 4px 7px;
-      border-radius: 4px;
-      background: rgba(210, 153, 34, 0.16);
-      border: 1px solid rgba(210, 153, 34, 0.45);
-      color: #e3b341;
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .stale-alert:hover { background: rgba(210, 153, 34, 0.25); }
-    .repo-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 11px;
-      color: var(--vscode-descriptionForeground);
-      padding: 0 2px;
-      flex-wrap: wrap;
-    }
-    .focus-pill {
-      font-family: var(--vscode-editor-font-family, monospace);
-      font-size: 10.5px;
-      color: #58a6ff;
-      cursor: pointer;
-    }
-    .circuit-wrap { position: relative; padding: 4px 0 24px; }
+    .circuit-wrap { position: relative; padding: 2px 0 24px; }
     .circuit-canvas { position: relative; }
     .circuit-svg { position: absolute; left: 0; top: 0; pointer-events: none; }
     .commit-row {
@@ -330,7 +388,7 @@ export function buildCircuitSidebarHtml(nonce: string): string {
 </head>
 <body>
   <div id="app">
-    <div class="empty">Cargando circuito de ramas y PRs...</div>
+    <div class="empty">Cargando circuito de ramas y commits...</div>
   </div>
   <div id="ctx-menu" class="ctx-menu"></div>
   <script nonce="${nonce}">
@@ -339,10 +397,20 @@ export function buildCircuitSidebarHtml(nonce: string): string {
     let expandedSha = null;
     let filterMode = 'all'; // 'all' | 'head' | 'new' | 'infra' | 'pr'
     let queryText = '';
+    let actionsOpen = false;
+    let filterOpen = false;
 
     const LANE_W = 14;
     const ROW_H = 40;
     const PAD_L = 12;
+
+    const FILTER_LABELS = {
+      all: 'Todos',
+      head: 'Mi rama',
+      new: '+Nuevos',
+      infra: 'Infra',
+      pr: 'PRs',
+    };
 
     function esc(s) {
       return String(s || '')
@@ -362,7 +430,7 @@ export function buildCircuitSidebarHtml(nonce: string): string {
       if (!m || !state || !state.activeRepo) return;
       const repoDir = state.activeRepo.dir;
       const branchRefs = (node.refs || [])
-        .map((r) => r.replace(/^HEAD\s*->\s*/, '').trim())
+        .map((r) => r.replace(/^HEAD\\s*->\\s*/, '').trim())
         .filter((r) => r && !r.startsWith('tag:') && r !== 'origin/HEAD');
       const primaryBranch = branchRefs.find((r) => !r.startsWith('origin/')) || branchRefs[0] || '';
 
@@ -429,7 +497,7 @@ export function buildCircuitSidebarHtml(nonce: string): string {
         root.innerHTML = '<div class="empty">Escaneando repositorios del workspace...</div>';
         return;
       }
-      const { repos, activeRepo, layout, openPrCount, assignedPrCount, staleBranchCount } = state;
+      const { repos, activeRepo, layout, staleBranchCount } = state;
       if (!repos || repos.length === 0 || !activeRepo) {
         root.innerHTML = '<div class="empty">No se detectaron repositorios Git en el workspace actual.<br/>Abre un proyecto o <code>.code-workspace</code>.</div>';
         return;
@@ -442,7 +510,7 @@ export function buildCircuitSidebarHtml(nonce: string): string {
       const metaSync = [
         activeRepo.ahead ? '↑' + activeRepo.ahead : '',
         activeRepo.behind ? '↓' + activeRepo.behind : '',
-        activeRepo.dirtyCount ? '● ' + activeRepo.dirtyCount + ' mod' : 'limpio',
+        activeRepo.dirtyCount ? '●' + activeRepo.dirtyCount : 'limpio',
       ].filter(Boolean).join(' · ');
 
       const allNodes = layout.nodes || [];
@@ -494,7 +562,7 @@ export function buildCircuitSidebarHtml(nonce: string): string {
         const isExpanded = expandedSha === n.sha;
         const refChips = (n.refs || []).slice(0, 2).map((ref) => {
           const isHeadRef = ref.includes('HEAD');
-          const clean = ref.replace(/^HEAD\s*->\s*/, '');
+          const clean = ref.replace(/^HEAD\\s*->\\s*/, '');
           return '<span class="ref-chip ' + (isHeadRef ? 'head-ref' : '') + '">' + esc(clean) + '</span>';
         }).join('');
 
@@ -546,49 +614,81 @@ export function buildCircuitSidebarHtml(nonce: string): string {
         '</div>';
       }).join('');
 
-      const staleHtml = staleBranchCount > 0
-        ? '<div class="stale-alert" id="btn-stale-prune"><span>⚠ ' + staleBranchCount + ' rama(s) locales sin remoto</span><strong>Limpiar →</strong></div>'
+      const activeFilterSummary = [
+        filterMode !== 'all' ? (FILTER_LABELS[filterMode] || filterMode) : '',
+        queryText.trim() ? '"' + queryText.trim().slice(0, 12) + '"' : '',
+      ].filter(Boolean).join(' · ');
+
+      const focusPill = activeRepo.focus
+        ? '<button type="button" class="micro-pill focus" id="btn-focus-meta" title="Focus activo: ' + esc(activeRepo.focus) + ' · Clic para cambiar">◎ ' + esc(activeRepo.focus) + '</button>'
         : '';
 
-      const focusHtml = activeRepo.focus
-        ? '<span class="focus-pill" id="btn-focus-meta" title="Cambiar o quitar focus">◎ ' + esc(activeRepo.focus) + '</span>'
+      const stalePill = staleBranchCount > 0
+        ? '<button type="button" class="micro-pill warn" id="btn-stale-prune" title="' + staleBranchCount + ' rama(s) locales sin remoto · Clic para limpiar con repos pr br">⚠ ' + staleBranchCount + '</button>'
+        : '';
+
+      const filterBadgePill = isFiltered && !filterOpen
+        ? '<button type="button" class="micro-pill filter" id="btn-clear-filter" title="Quitar filtro activo">' + esc(activeFilterSummary) + ' ×</button>'
+        : '';
+
+      const actionsDrawerHtml = actionsOpen
+        ? '<div class="drawer">' +
+            '<div class="action-group">' +
+              '<div class="group-lbl">Ramas &amp; Flujo</div>' +
+              '<div class="quick-actions">' +
+                '<button type="button" class="qa-btn" data-cli="repos new branch" title="Crear nueva rama + PR draft">+ Rama</button>' +
+                '<button type="button" class="qa-btn" data-cli="repos commit" title="Asistente de commit y push">Commit</button>' +
+                '<button type="button" class="qa-btn" data-cli="repos sync" title="Sincronizar repositorio">Sync</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="action-group">' +
+              '<div class="group-lbl">Workspace &amp; Limpieza</div>' +
+              '<div class="quick-actions">' +
+                '<button type="button" class="qa-btn" data-cli="repos focus" title="Gestionar focus de carpeta">Focus</button>' +
+                '<button type="button" class="qa-btn" data-cli="repos copy" title="Copiar/mover archivos entre repos o ramas">Copy</button>' +
+                '<button type="button" class="qa-btn" data-cli="repos pr br" title="Limpiar ramas locales sin remoto">PR br</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>'
+        : '';
+
+      const filterDrawerHtml = filterOpen
+        ? '<div class="drawer">' +
+            '<div class="search-row">' +
+              '<input class="filter-input" id="circuit-search" placeholder="Filtrar commits, ramas o autor..." value="' + esc(queryText) + '" />' +
+              (isFiltered ? '<button type="button" class="tool-btn" id="btn-clear-filter-in" title="Limpiar búsqueda y filtro">×</button>' : '') +
+            '</div>' +
+            '<div class="filter-chips">' +
+              '<button type="button" class="fchip ' + (filterMode === 'all' ? 'active' : '') + '" data-fmode="all">Todos</button>' +
+              '<button type="button" class="fchip ' + (filterMode === 'head' ? 'active' : '') + '" data-fmode="head">Mi rama</button>' +
+              '<button type="button" class="fchip ' + (filterMode === 'new' ? 'active' : '') + '" data-fmode="new">+Nuevos</button>' +
+              '<button type="button" class="fchip ' + (filterMode === 'infra' ? 'active' : '') + '" data-fmode="infra">⚙ Infra</button>' +
+              '<button type="button" class="fchip ' + (filterMode === 'pr' ? 'active' : '') + '" data-fmode="pr">PRs</button>' +
+            '</div>' +
+          '</div>'
         : '';
 
       root.innerHTML =
         '<div class="sticky-top">' +
           '<div class="repo-bar">' +
             '<select class="repo-select" id="repo-select" title="Seleccionar repositorio del workspace">' + repoOptions + '</select>' +
-            '<button class="icon-btn" id="btn-refresh" title="Actualizar circuito">↻</button>' +
+            '<button type="button" class="tool-btn ' + (actionsOpen ? 'active' : '') + '" id="btn-toggle-actions" title="Acciones rápidas CLI (agrupadas)">⚡</button>' +
+            '<button type="button" class="tool-btn ' + (filterOpen ? 'active' : '') + '" id="btn-toggle-filter" title="Buscar y filtrar commits">⌕' + (isFiltered ? '<span class="tool-dot"></span>' : '') + '</button>' +
+            '<button type="button" class="tool-btn" id="btn-refresh" title="Actualizar circuito">↻</button>' +
           '</div>' +
-          '<div class="repo-meta">' +
-            '<span>⎇ ' + esc(activeRepo.currentBranch) + '</span>' +
-            focusHtml +
-            '<span>' + esc(metaSync) + '</span>' +
+          '<div class="meta-strip">' +
+            '<div class="meta-left">' +
+              '<span class="meta-branch" title="' + esc(activeRepo.currentBranch) + '">⎇ ' + esc(activeRepo.currentBranch) + '</span>' +
+              '<span>' + esc(metaSync) + '</span>' +
+            '</div>' +
+            '<div class="meta-right">' +
+              filterBadgePill +
+              focusPill +
+              stalePill +
+            '</div>' +
           '</div>' +
-          staleHtml +
-          '<button class="pr-cta" id="btn-pr-board">' +
-            '<span>Tablero de PRs</span>' +
-            '<span class="pr-cta-badges">' +
-              (assignedPrCount > 0 ? '<span class="pill pill-assigned">Míos: ' + assignedPrCount + '</span>' : '') +
-              '<span class="pill pill-open">' + openPrCount + ' abiertas</span>' +
-            '</span>' +
-          '</button>' +
-          '<div class="quick-actions">' +
-            '<button class="qa-btn" data-cli="repos new branch">+ Rama</button>' +
-            '<button class="qa-btn" data-cli="repos commit">Commit</button>' +
-            '<button class="qa-btn" data-cli="repos focus">Focus</button>' +
-            '<button class="qa-btn" data-cli="repos copy">Copy</button>' +
-            '<button class="qa-btn" data-cli="repos pr br">PR br</button>' +
-            '<button class="qa-btn" data-cli="repos sync">Sync</button>' +
-          '</div>' +
-          '<input class="filter-input" id="circuit-search" placeholder="Filtrar commits, ramas o autor..." value="' + esc(queryText) + '" />' +
-          '<div class="filter-chips">' +
-            '<button type="button" class="fchip ' + (filterMode === 'all' ? 'active' : '') + '" data-fmode="all">Todos</button>' +
-            '<button type="button" class="fchip ' + (filterMode === 'head' ? 'active' : '') + '" data-fmode="head">Mi rama</button>' +
-            '<button type="button" class="fchip ' + (filterMode === 'new' ? 'active' : '') + '" data-fmode="new">+Nuevos</button>' +
-            '<button type="button" class="fchip ' + (filterMode === 'infra' ? 'active' : '') + '" data-fmode="infra">⚙ Infra</button>' +
-            '<button type="button" class="fchip ' + (filterMode === 'pr' ? 'active' : '') + '" data-fmode="pr">PRs</button>' +
-          '</div>' +
+          actionsDrawerHtml +
+          filterDrawerHtml +
         '</div>' +
         '<div class="circuit-wrap">' +
           (nodes.length === 0
@@ -606,15 +706,34 @@ export function buildCircuitSidebarHtml(nonce: string): string {
       document.getElementById('btn-refresh')?.addEventListener('click', () => {
         vscode.postMessage({ type: 'refresh' });
       });
+      document.getElementById('btn-toggle-actions')?.addEventListener('click', () => {
+        actionsOpen = !actionsOpen;
+        if (actionsOpen) filterOpen = false;
+        render();
+      });
+      document.getElementById('btn-toggle-filter')?.addEventListener('click', () => {
+        filterOpen = !filterOpen;
+        if (filterOpen) actionsOpen = false;
+        render();
+        if (filterOpen) {
+          const inp = document.getElementById('circuit-search');
+          if (inp) { inp.focus(); inp.setSelectionRange(queryText.length, queryText.length); }
+        }
+      });
       document.getElementById('btn-stale-prune')?.addEventListener('click', () => {
         vscode.postMessage({ type: 'runCli', command: 'repos pr br', repoDir: activeRepo.dir });
       });
       document.getElementById('btn-focus-meta')?.addEventListener('click', () => {
         vscode.postMessage({ type: 'runCli', command: 'repos focus', repoDir: activeRepo.dir });
       });
-      document.getElementById('btn-pr-board')?.addEventListener('click', () => {
-        vscode.postMessage({ type: 'openPrBoard', repoDir: activeRepo.dir });
-      });
+      const clearFilter = () => {
+        filterMode = 'all';
+        queryText = '';
+        render();
+      };
+      document.getElementById('btn-clear-filter')?.addEventListener('click', clearFilter);
+      document.getElementById('btn-clear-filter-in')?.addEventListener('click', clearFilter);
+
       const searchEl = document.getElementById('circuit-search');
       searchEl?.addEventListener('input', (e) => {
         queryText = e.target.value;
@@ -630,7 +749,9 @@ export function buildCircuitSidebarHtml(nonce: string): string {
       });
       root.querySelectorAll('[data-cli]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          actionsOpen = false;
           vscode.postMessage({ type: 'runCli', command: btn.getAttribute('data-cli'), repoDir: activeRepo.dir });
+          render();
         });
       });
       root.querySelectorAll('[data-open-pr]').forEach((btn) => {
@@ -669,6 +790,11 @@ export function buildCircuitSidebarHtml(nonce: string): string {
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (msg.type === 'circuitData') {
+        const prevDir = state && state.activeRepo ? state.activeRepo.dir : null;
+        const nextDir = msg.payload && msg.payload.activeRepo ? msg.payload.activeRepo.dir : null;
+        if (prevDir && nextDir && prevDir !== nextDir) {
+          expandedSha = null;
+        }
         state = msg.payload;
         render();
       }

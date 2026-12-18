@@ -25,9 +25,9 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 14px;
-      background: var(--vscode-sideBar-background);
-      border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.25));
+      padding: 8px 14px;
+      background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-sideBar-background));
+      border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-editorGroup-border, rgba(128,128,128,0.22)));
       flex-shrink: 0;
       flex-wrap: wrap;
     }
@@ -37,14 +37,28 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       gap: 8px;
       flex-wrap: wrap;
     }
-    .title { font-size: 14px; font-weight: 600; }
+    .title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .dx-pill {
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 1px 6px;
+      border-radius: 2px;
+      background: var(--vscode-badge-background);
+      color: var(--vscode-badge-foreground);
+    }
     .muted { color: var(--vscode-descriptionForeground); font-size: 12px; }
     .btn {
       background: var(--vscode-button-secondaryBackground);
       color: var(--vscode-button-secondaryForeground);
-      border: 1px solid rgba(128,128,128,0.28);
-      border-radius: 4px;
-      padding: 5px 10px;
+      border: 1px solid var(--vscode-contrastBorder, rgba(128,128,128,0.24));
+      border-radius: 2px;
+      padding: 4px 10px;
       font-size: 12px;
       font-family: inherit;
       cursor: pointer;
@@ -59,23 +73,27 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     }
     .btn-primary:hover { background: var(--vscode-button-hoverBackground); }
     .btn-warn {
-      background: rgba(210, 153, 34, 0.2);
-      border-color: rgba(210, 153, 34, 0.6);
-      color: #e3b341;
+      background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 16%, transparent);
+      border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 55%, transparent);
+      color: var(--vscode-editorWarning-foreground, #cca700);
     }
     .btn-danger {
-      background: rgba(248, 81, 73, 0.18);
-      border-color: rgba(248, 81, 73, 0.55);
-      color: #f85149;
+      background: color-mix(in srgb, var(--vscode-editorError-foreground, #f14c4c) 16%, transparent);
+      border-color: color-mix(in srgb, var(--vscode-editorError-foreground, #f14c4c) 55%, transparent);
+      color: var(--vscode-editorError-foreground, #f14c4c);
     }
     .input, .select, .textarea {
       background: var(--vscode-input-background);
       color: var(--vscode-input-foreground);
       border: 1px solid var(--vscode-input-border, rgba(128,128,128,0.35));
-      border-radius: 4px;
+      border-radius: 2px;
       padding: 4px 8px;
       font-size: 12px;
       font-family: inherit;
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      outline: 1px solid var(--vscode-focusBorder);
+      outline-offset: -1px;
     }
     .textarea {
       width: 100%;
@@ -98,32 +116,37 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     .board-col {
       background: var(--vscode-sideBar-background);
       border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));
-      border-radius: 6px;
+      border-radius: 4px;
       display: flex;
       flex-direction: column;
       min-height: 220px;
       overflow: hidden;
     }
-    .board-col.col-assigned { border-color: rgba(71, 158, 245, 0.6); }
+    .board-col.col-assigned {
+      border-top: 2px solid var(--vscode-focusBorder, #007acc);
+    }
     .col-head {
-      padding: 9px 11px;
+      padding: 8px 10px;
       border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.2));
+      background: var(--vscode-sideBarSectionHeader-background, transparent);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
       font-weight: 600;
-      font-size: 12px;
-      letter-spacing: 0.02em;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
     .col-count {
-      font-size: 11px;
+      font-size: 10.5px;
       padding: 1px 6px;
       border-radius: 10px;
-      background: rgba(128,128,128,0.2);
+      background: var(--vscode-badge-background);
+      color: var(--vscode-badge-foreground);
     }
     .col-body {
-      padding: 9px;
+      padding: 8px;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -131,17 +154,17 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       flex: 1;
     }
     .pr-card {
-      background: var(--vscode-editor-background);
-      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.26));
-      border-radius: 6px;
-      padding: 10px;
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border, rgba(128,128,128,0.26)));
+      border-radius: 4px;
+      padding: 9px 10px;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       gap: 6px;
-      transition: border-color 120ms ease, transform 120ms ease;
+      transition: border-color 120ms ease;
     }
-    .pr-card:hover { border-color: var(--vscode-focusBorder, #479ef5); transform: translateY(-1px); }
+    .pr-card:hover { border-color: var(--vscode-focusBorder); }
     .pr-card-top {
       display: flex;
       align-items: center;
@@ -194,10 +217,110 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     .explorer-shell {
       flex: 1;
       display: grid;
-      grid-template-columns: 300px minmax(0, 1fr);
+      grid-template-columns: 280px minmax(0, 1fr);
       min-height: 0;
       overflow: hidden;
     }
+    .explorer-shell.no-inner-sidebar {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .breadcrumbs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 12px;
+      font-size: 11.5px;
+      background: var(--vscode-breadcrumb-background, var(--vscode-editor-background));
+      color: var(--vscode-breadcrumb-foreground, var(--vscode-descriptionForeground));
+      border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.18));
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .bc-path {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .bc-sep { opacity: 0.5; }
+    .bc-cur { color: var(--vscode-breadcrumb-focusForeground, var(--vscode-foreground)); font-weight: 600; }
+    .mode-seg {
+      display: inline-flex;
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .mode-seg button {
+      background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+      color: var(--vscode-descriptionForeground);
+      border: none;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .mode-seg button:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
+    .mode-seg button.on {
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+      font-weight: 600;
+    }
+    .split-diff {
+      flex: 1;
+      overflow: auto;
+      font-family: var(--vscode-editor-font-family, "Cascadia Code", monospace);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .split-head {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-sideBar-background));
+      border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));
+      font-family: var(--vscode-font-family, "Segoe UI", sans-serif);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--vscode-descriptionForeground);
+    }
+    .split-head > div {
+      padding: 4px 10px;
+      border-right: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.2));
+    }
+    .split-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      cursor: pointer;
+    }
+    .split-row:hover { filter: brightness(1.06); }
+    .split-row.is-cursor {
+      outline: 1px solid var(--vscode-focusBorder, #007acc);
+      outline-offset: -1px;
+    }
+    .split-cell {
+      display: flex;
+      min-width: 0;
+      border-right: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.16));
+      padding-right: 8px;
+    }
+    .split-cell.del { background: var(--vscode-diffEditor-removedLineBackground, rgba(248, 81, 73, 0.14)); }
+    .split-cell.add { background: var(--vscode-diffEditor-insertedLineBackground, rgba(63, 185, 80, 0.14)); }
+    .split-cell.empty { background: var(--vscode-diffEditor-diagonalFill, rgba(128,128,128,0.06)); }
+    .split-ln {
+      width: 42px;
+      text-align: right;
+      padding-right: 8px;
+      color: var(--vscode-editorLineNumber-foreground, #6e7681);
+      user-select: none;
+      flex-shrink: 0;
+    }
+    .split-code { white-space: pre; overflow: hidden; text-overflow: ellipsis; flex: 1; }
     @media (max-width: 820px) {
       .explorer-shell { grid-template-columns: 1fr; grid-template-rows: 230px minmax(0, 1fr); }
     }
@@ -433,14 +556,13 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     .tok-com { color: #6a9955; font-style: italic; }
     .tok-type { color: #4ec9b0; }
 
-    /* Translucent Floating Ghost Popup Card with Directional Arrow */
+    /* Translucent Floating Ghost Popup Card with Directional Arrow (native VS Code widget style) */
     .ghost-dock {
       width: 365px;
       max-width: 45%;
-      border-left: 1px solid rgba(71, 158, 245, 0.35);
-      background: color-mix(in srgb, var(--vscode-sideBar-background) 92%, transparent);
-      backdrop-filter: blur(8px);
-      padding: 12px;
+      border-left: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.26));
+      background: var(--vscode-sideBar-background);
+      padding: 10px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -449,36 +571,35 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     }
     .ghost-card {
       position: relative;
-      border-radius: 7px;
-      border: 1px solid rgba(71, 158, 245, 0.55);
-      background: color-mix(in srgb, var(--vscode-editor-background) 88%, rgba(71, 158, 245, 0.08));
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      border-radius: 4px;
+      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-focusBorder));
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28));
       padding: 10px;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
-    .ghost-arrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #58a6ff; }
+    .ghost-arrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
     .ghost-diff-box {
       font-family: var(--vscode-editor-font-family, monospace);
       font-size: 11.5px;
       line-height: 1.45;
-      border-radius: 4px;
+      border-radius: 3px;
       overflow-x: auto;
       padding: 6px 8px;
       white-space: pre;
     }
     .ghost-before {
-      background: rgba(248, 81, 73, 0.13);
-      border: 1px dashed rgba(248, 81, 73, 0.45);
-      color: #ff9492;
+      background: var(--vscode-diffEditor-removedLineBackground, rgba(248, 81, 73, 0.14));
+      border: 1px dashed var(--vscode-gitDecoration-deletedResourceForeground, rgba(248, 81, 73, 0.5));
+      color: var(--vscode-gitDecoration-deletedResourceForeground, #f14c4c);
       text-decoration: line-through;
-      text-decoration-color: rgba(248, 81, 73, 0.6);
     }
     .ghost-after {
-      background: rgba(63, 185, 80, 0.13);
-      border: 1px solid rgba(63, 185, 80, 0.45);
-      color: #7ee787;
+      background: var(--vscode-diffEditor-insertedLineBackground, rgba(63, 185, 80, 0.14));
+      border: 1px solid var(--vscode-gitDecoration-addedResourceForeground, rgba(63, 185, 80, 0.5));
+      color: var(--vscode-gitDecoration-addedResourceForeground, #3fb950);
     }
     .ghost-flow-arrow { text-align: center; font-size: 12px; color: #58a6ff; font-weight: 700; line-height: 1; }
     .ghost-actions { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -517,6 +638,27 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       font-size: 12px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.35);
     }
+    .pr-card.current-branch {
+      border-color: rgba(63, 185, 80, 0.7);
+      border-left: 3px solid #3fb950;
+      background: rgba(63, 185, 80, 0.08);
+    }
+    .cur-br-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 3px;
+      background: rgba(63, 185, 80, 0.22);
+      border: 1px solid rgba(63, 185, 80, 0.6);
+      color: #3fb950;
+    }
+    .btn.active-toggle {
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+      border-color: transparent;
+    }
     .empty-stage { padding: 32px; text-align: center; color: var(--vscode-descriptionForeground); }
   </style>
 </head>
@@ -529,10 +671,17 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     let mode = 'board'; // 'board' | 'explorer'
+    let compareMode = 'guide'; // 'guide' | 'split'
+    let showInnerSidebar = true;
     let boardState = null;
     let detailState = null;
     let repoFilter = 'all';
     let searchFilter = '';
+    let onlyCurrentBranch = false;
+    let initializedScope = false;
+    let activeRepoDir = null;
+    let activeRepoName = null;
+    let activeBranch = '';
     let activeFileIdx = 0;
     let cursorLine = 1;
     let commentDraft = '';
@@ -638,8 +787,10 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         return;
       }
       const { me, cards, repos } = boardState;
+      const isCurBranchPr = (c) => Boolean(activeRepoDir && activeBranch && c.repoDir === activeRepoDir && c.headRefName === activeBranch);
       const filtered = (cards || []).filter((c) => {
-        if (repoFilter !== 'all' && c.repoName !== repoFilter) return false;
+        if (repoFilter !== 'all' && c.repoDir !== repoFilter && c.repoName !== repoFilter) return false;
+        if (onlyCurrentBranch && activeBranch && c.headRefName !== activeBranch) return false;
         if (searchFilter) {
           const q = searchFilter.toLowerCase();
           return (
@@ -652,20 +803,24 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         return true;
       });
 
+      const sortCurrentFirst = (arr) =>
+        [...arr].sort((a, b) => (isCurBranchPr(b) ? 1 : 0) - (isCurBranchPr(a) ? 1 : 0));
+
       const cols = [
-        { id: 'drafts', title: 'Borradores', items: filtered.filter((c) => c.column === 'drafts'), showNewBtn: true },
-        { id: 'in_progress', title: 'En proceso', items: filtered.filter((c) => c.column === 'in_progress') },
-        { id: 'in_review', title: 'En revisión', items: filtered.filter((c) => c.column === 'in_review') },
-        { id: 'assigned', title: 'Asignados a mí', items: filtered.filter((c) => c.column === 'assigned'), accent: true },
+        { id: 'drafts', title: 'Borradores', items: sortCurrentFirst(filtered.filter((c) => c.column === 'drafts')), showNewBtn: true },
+        { id: 'in_progress', title: 'En proceso', items: sortCurrentFirst(filtered.filter((c) => c.column === 'in_progress')) },
+        { id: 'in_review', title: 'En revisión', items: sortCurrentFirst(filtered.filter((c) => c.column === 'in_review')) },
+        { id: 'assigned', title: 'Asignados a mí', items: sortCurrentFirst(filtered.filter((c) => c.column === 'assigned')), accent: true },
       ];
 
-      const repoOpts = '<option value="all">Todos los repos (' + repos.length + ')</option>' +
-        repos.map((r) => '<option value="' + esc(r.name) + '"' + (repoFilter === r.name ? ' selected' : '') + '>' + esc(r.name) + '</option>').join('');
+      const repoOpts = '<option value="all"' + (repoFilter === 'all' ? ' selected' : '') + '>Todos los repos (' + repos.length + ')</option>' +
+        repos.map((r) => '<option value="' + esc(r.dir) + '"' + (repoFilter === r.dir ? ' selected' : '') + '>' + esc(r.name) + ' (' + esc(r.currentBranch) + ')</option>').join('');
 
       const colsHtml = cols.map((col) => {
         const cardsHtml = col.items.length === 0
           ? '<div class="muted" style="padding:12px;text-align:center;">Sin PRs en esta columna</div>'
           : col.items.map((c) => {
+              const curMatch = isCurBranchPr(c);
               const ciBadge =
                 c.ciStatus === 'SUCCESS' ? '<span class="ci-pill ci-ok">✓ CI</span>' :
                 c.ciStatus === 'FAILURE' ? '<span class="ci-pill ci-fail">✖ CI</span>' :
@@ -673,14 +828,17 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
               const confBadge = c.mergeable === 'CONFLICTING'
                 ? '<span class="ci-pill ci-fail">⚠ Conflictos</span>'
                 : '';
-              return '<div class="pr-card" data-open-card="' + esc(c.repoDir) + '::' + c.number + '">' +
+              const curBadge = curMatch
+                ? '<span class="cur-br-pill" title="PR de la rama activa en la consola">● Rama actual</span>'
+                : '';
+              return '<div class="pr-card ' + (curMatch ? 'current-branch' : '') + '" data-open-card="' + esc(c.repoDir) + '::' + c.number + '">' +
                 '<div class="pr-card-top">' +
                   '<span class="repo-pill">' + esc(c.repoName) + '</span>' +
                   '<span>#' + c.number + ' · @' + esc(c.author) + '</span>' +
                 '</div>' +
                 '<div class="pr-card-title">' + esc(c.title) + '</div>' +
                 '<div class="pr-card-branch">' + esc(c.headRefName) + ' → ' + esc(c.baseRefName) + '</div>' +
-                (ciBadge || confBadge ? '<div class="pr-card-badges">' + ciBadge + confBadge + '</div>' : '') +
+                (curBadge || ciBadge || confBadge ? '<div class="pr-card-badges">' + curBadge + ciBadge + confBadge + '</div>' : '') +
                 '<div class="pr-card-stats">' +
                   '<span><span class="add-stat">+' + c.additions + '</span> <span class="del-stat">-' + c.deletions + '</span> · ' + c.changedFiles + ' arch.</span>' +
                   '<span>' + c.commitsCount + ' commits' + (c.commentsCount ? ' · 💬' + c.commentsCount : '') + '</span>' +
@@ -703,11 +861,14 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       root.innerHTML =
         '<div class="topbar">' +
           '<div class="topbar-left">' +
-            '<span class="title">Repos · Tablero de Pull Requests</span>' +
+            '<span class="dx-pill">DX</span>' +
+            '<span class="title">Repos · Panel de Pull Requests</span>' +
+            (activeBranch ? '<span class="repo-pill" title="Rama activa detectada en consola">⎇ ' + esc(activeBranch) + '</span>' : '') +
             (me ? '<span class="muted">(@' + esc(me) + ')</span>' : '') +
           '</div>' +
           '<div class="topbar-right">' +
             '<select class="select" id="board-repo-filter">' + repoOpts + '</select>' +
+            (activeBranch ? '<button type="button" class="btn ' + (onlyCurrentBranch ? 'active-toggle' : '') + '" id="board-only-branch" title="Mostrar solo PRs de la rama activa en consola (' + esc(activeBranch) + ')">Solo rama actual</button>' : '') +
             '<input class="input" id="board-search" placeholder="Filtrar título, rama o #PR..." value="' + esc(searchFilter) + '" />' +
             '<button class="btn" id="board-refresh">↻ Actualizar</button>' +
           '</div>' +
@@ -716,6 +877,12 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
 
       document.getElementById('board-repo-filter')?.addEventListener('change', (e) => {
         repoFilter = e.target.value;
+        onlyCurrentBranch = false;
+        renderBoard();
+      });
+      document.getElementById('board-only-branch')?.addEventListener('click', () => {
+        onlyCurrentBranch = !onlyCurrentBranch;
+        if (onlyCurrentBranch && activeRepoDir) repoFilter = activeRepoDir;
         renderBoard();
       });
       document.getElementById('board-search')?.addEventListener('input', (e) => {
@@ -726,7 +893,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         vscode.postMessage({ type: 'refreshBoard' });
       });
       document.getElementById('btn-new-pr')?.addEventListener('click', () => {
-        const targetRepo = repos.find((r) => repoFilter !== 'all' && r.name === repoFilter) || repos[0];
+        const targetRepo = repos.find((r) => repoFilter !== 'all' && (r.dir === repoFilter || r.name === repoFilter)) || repos[0];
         if (targetRepo) vscode.postMessage({ type: 'createNewPr', repoDir: targetRepo.dir });
       });
       root.querySelectorAll('[data-open-card]').forEach((el) => {
@@ -758,6 +925,92 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       if (f.kind === 'rewritten-90') return '<span class="tag tag-rewrite">&gt;90% REESCRITO</span>';
       if (f.kind === 'surgical-under-50') return '<span class="tag tag-ghost">&lt;50% FANTASMA</span>';
       return '<span class="tag tag-ghost">' + f.changePercent + '% MOD</span>';
+    }
+
+    function buildSplitRows(file) {
+      const oldLines = file.oldFileLines || [];
+      const newLines = file.newFileLines || [];
+      if (file.kind === 'added') {
+        return newLines.map((txt, i) => ({
+          oldLn: '', oldTxt: '', oldCls: 'empty',
+          newLn: i + 1, newTxt: txt, newCls: 'add', anchor: i + 1,
+        }));
+      }
+      if (file.kind === 'deleted') {
+        return oldLines.map((txt, i) => ({
+          oldLn: i + 1, oldTxt: txt, oldCls: 'del',
+          newLn: '', newTxt: '', newCls: 'empty', anchor: i + 1,
+        }));
+      }
+      const hunks = [...(file.hunks || [])].sort((a, b) => a.oldStart - b.oldStart);
+      if (hunks.length === 0) {
+        const len = Math.max(oldLines.length, newLines.length);
+        const rows = [];
+        for (let i = 0; i < len; i++) {
+          rows.push({
+            oldLn: i < oldLines.length ? i + 1 : '',
+            oldTxt: oldLines[i] ?? '',
+            oldCls: '',
+            newLn: i < newLines.length ? i + 1 : '',
+            newTxt: newLines[i] ?? '',
+            newCls: '',
+            anchor: i + 1,
+          });
+        }
+        return rows;
+      }
+
+      const rows = [];
+      let oIdx = 1;
+      let nIdx = 1;
+      for (const h of hunks) {
+        const ctxEndNew = Math.max(nIdx, h.newStart);
+        while (nIdx < ctxEndNew && (oIdx <= oldLines.length || nIdx <= newLines.length)) {
+          rows.push({
+            oldLn: oIdx <= oldLines.length ? oIdx : '',
+            oldTxt: oldLines[oIdx - 1] ?? '',
+            oldCls: '',
+            newLn: nIdx <= newLines.length ? nIdx : '',
+            newTxt: newLines[nIdx - 1] ?? '',
+            newCls: '',
+            anchor: nIdx,
+          });
+          oIdx++;
+          nIdx++;
+        }
+        const rem = h.removedLines || [];
+        const add = h.addedLines || [];
+        const pairLen = Math.max(rem.length, add.length);
+        for (let k = 0; k < pairLen; k++) {
+          const hasOld = k < rem.length;
+          const hasNew = k < add.length;
+          const curOldLn = hasOld ? oIdx++ : '';
+          const curNewLn = hasNew ? nIdx++ : '';
+          rows.push({
+            oldLn: curOldLn,
+            oldTxt: hasOld ? rem[k] : '',
+            oldCls: hasOld ? 'del' : 'empty',
+            newLn: curNewLn,
+            newTxt: hasNew ? add[k] : '',
+            newCls: hasNew ? 'add' : 'empty',
+            anchor: typeof curNewLn === 'number' ? curNewLn : h.anchorNewLine,
+          });
+        }
+      }
+      while (oIdx <= oldLines.length || nIdx <= newLines.length) {
+        rows.push({
+          oldLn: oIdx <= oldLines.length ? oIdx : '',
+          oldTxt: oldLines[oIdx - 1] ?? '',
+          oldCls: '',
+          newLn: nIdx <= newLines.length ? nIdx : '',
+          newTxt: newLines[nIdx - 1] ?? '',
+          newCls: '',
+          anchor: nIdx <= newLines.length ? nIdx : Math.max(1, newLines.length),
+        });
+        oIdx++;
+        nIdx++;
+      }
+      return rows;
     }
 
     function renderExplorer() {
@@ -967,11 +1220,62 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
             '</aside>';
         }
 
+        let mainViewportHtml = '';
+        if (compareMode === 'split') {
+          const splitRows = buildSplitRows(activeFile);
+          const splitHtml = splitRows.length === 0
+            ? '<div class="empty-stage">Sin contenido textual disponible para comparar.</div>'
+            : splitRows.map((r) => {
+                const isCur = r.anchor === cursorLine;
+                return '<div class="split-row ' + (isCur ? 'is-cursor' : '') + '" data-code-line="' + r.anchor + '" id="code-ln-' + r.anchor + '">' +
+                  '<div class="split-cell ' + r.oldCls + '">' +
+                    '<span class="split-ln">' + r.oldLn + '</span>' +
+                    '<span class="split-code">' + (r.oldTxt ? highlightLine(r.oldTxt, activeFile.filePath) : '') + '</span>' +
+                  '</div>' +
+                  '<div class="split-cell ' + r.newCls + '">' +
+                    '<span class="split-ln">' + r.newLn + '</span>' +
+                    '<span class="split-code">' + (r.newTxt ? highlightLine(r.newTxt, activeFile.filePath) : '') + '</span>' +
+                  '</div>' +
+                '</div>';
+              }).join('');
+          mainViewportHtml =
+            '<div class="split-diff" id="code-scroll">' +
+              '<div class="split-head">' +
+                '<div>Base (' + esc(selectedCommitSha ? selectedCommitSha.slice(0, 7) + '^' : card.baseRefName) + ')</div>' +
+                '<div>Cambios (' + esc(selectedCommitSha ? selectedCommitSha.slice(0, 7) : card.headRefName) + ')</div>' +
+              '</div>' +
+              splitHtml +
+            '</div>';
+        } else {
+          mainViewportHtml = '<div class="code-scroll" id="code-scroll">' + codeLinesHtml + '</div>';
+        }
+
+        const commitLabel = selectedCommitSha ? selectedCommitSha.slice(0, 7) : 'Todos los commits';
+        const breadcrumbsHtml =
+          '<div class="breadcrumbs">' +
+            '<div class="bc-path mono">' +
+              '<span>' + esc(card.repoName) + '</span>' +
+              '<span class="bc-sep">›</span>' +
+              '<span>PR #' + card.number + '</span>' +
+              '<span class="bc-sep">›</span>' +
+              '<span>' + esc(commitLabel) + '</span>' +
+              '<span class="bc-sep">›</span>' +
+              '<span class="bc-cur">' + esc(activeFile.filePath) + '</span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:6px;">' +
+              '<div class="mode-seg" title="Alternar vista de comparación con guía">' +
+                '<button type="button" class="' + (compareMode === 'guide' ? 'on' : '') + '" data-cmp-mode="guide">◎ Guía</button>' +
+                '<button type="button" class="' + (compareMode === 'split' ? 'on' : '') + '" data-cmp-mode="split">⇄ Lado a Lado</button>' +
+              '</div>' +
+              '<button type="button" class="btn btn-xs" id="btn-native-diff" title="Abrir en el Diff nativo de VS Code (con guía inline y hover)">Diff nativo</button>' +
+            '</div>' +
+          '</div>';
+
         stageHtml =
+          breadcrumbsHtml +
           '<div class="smart-banner">' +
             '<div class="smart-banner-head">' +
               '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-                '<span class="mono" style="font-weight:600;">' + esc(activeFile.filePath) + '</span>' +
                 fileKindTag(activeFile) +
                 '<span class="muted">' + esc(activeFile.kindLabel) + '</span>' +
               '</div>' +
@@ -979,7 +1283,6 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
                 '<button type="button" class="btn btn-xs ' + (isViewedCur ? 'btn-primary' : '') + '" id="btn-mark-viewed">' + (isViewedCur ? '✓ Visto' : '○ Marcar visto (v)') + '</button>' +
                 '<button type="button" class="btn btn-xs" id="btn-prev-file">◀ Archivo</button>' +
                 '<button type="button" class="btn btn-xs" id="btn-next-file">Archivo ▶</button>' +
-                '<button type="button" class="btn btn-xs" id="btn-native-diff">Diff nativo</button>' +
               '</div>' +
             '</div>' +
             infraCallout +
@@ -988,7 +1291,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
             fileSuggestHtml +
           '</div>' +
           '<div class="code-stage-wrap">' +
-            '<div class="code-scroll" id="code-scroll">' + codeLinesHtml + '</div>' +
+            mainViewportHtml +
             '<div class="minimap" id="code-minimap" title="Minimapa de cambios (clic para saltar)">' + mmTicks.join('') + '</div>' +
             ghostDockHtml +
           '</div>';
@@ -998,6 +1301,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         '<div class="topbar">' +
           '<div class="topbar-left">' +
             '<button class="btn" id="btn-back-board">← Tablero PRs</button>' +
+            '<button class="btn btn-xs ' + (showInnerSidebar ? 'active-toggle' : '') + '" id="btn-toggle-inner-sb" title="Mostrar u ocultar panel interno de commits/archivos (también disponible en la barra lateral Visor PR)">◧ Lista</button>' +
             '<span class="repo-pill">' + esc(card.repoName) + '</span>' +
             '<span class="title">#' + card.number + ' ' + esc(card.title) + '</span>' +
             '<span class="muted mono">(' + esc(card.headRefName) + ' → ' + esc(card.baseRefName) + ')</span>' +
@@ -1008,14 +1312,16 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
             '<button class="btn btn-danger" id="btn-pr-reject">✖ Rechazar</button>' +
           '</div>' +
         '</div>' +
-        '<div class="explorer-shell">' +
-          '<aside class="exp-sidebar">' +
-            '<div class="exp-section-title"><span>Commits (' + commits.length + ')</span><span class="muted">Alt+←/→</span></div>' +
-            '<div class="commit-list">' + commitRowsHtml + '</div>' +
-            '<div class="exp-section-title"><span>Archivos (' + viewedCount + '/' + files.length + ' vistos)</span><span class="muted">v · n/p</span></div>' +
-            '<div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:' + viewedPct + '%;"></div></div>' +
-            '<div class="file-list">' + fileRowsHtml + '</div>' +
-          '</aside>' +
+        '<div class="explorer-shell ' + (showInnerSidebar ? '' : 'no-inner-sidebar') + '">' +
+          (showInnerSidebar
+            ? '<aside class="exp-sidebar">' +
+                '<div class="exp-section-title"><span>Commits (' + commits.length + ')</span><span class="muted">Alt+←/→</span></div>' +
+                '<div class="commit-list">' + commitRowsHtml + '</div>' +
+                '<div class="exp-section-title"><span>Archivos (' + viewedCount + '/' + files.length + ' vistos)</span><span class="muted">v · n/p</span></div>' +
+                '<div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:' + viewedPct + '%;"></div></div>' +
+                '<div class="file-list">' + fileRowsHtml + '</div>' +
+              '</aside>'
+            : '') +
           '<section class="exp-stage">' +
             stageHtml +
             '<div class="comment-bar">' +
@@ -1027,7 +1333,21 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         '</div>';
 
       // Bindings
-      document.getElementById('btn-back-board')?.addEventListener('click', () => { mode = 'board'; renderBoard(); });
+      document.getElementById('btn-back-board')?.addEventListener('click', () => {
+        mode = 'board';
+        vscode.postMessage({ type: 'reviewUiSync', mode: 'board' });
+        renderBoard();
+      });
+      document.getElementById('btn-toggle-inner-sb')?.addEventListener('click', () => {
+        showInnerSidebar = !showInnerSidebar;
+        renderExplorer();
+      });
+      root.querySelectorAll('[data-cmp-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          compareMode = btn.getAttribute('data-cmp-mode') || 'guide';
+          renderExplorer();
+        });
+      });
       document.getElementById('btn-pr-merge')?.addEventListener('click', () => vscode.postMessage({ type: 'prAction', action: 'merge', card }));
       document.getElementById('btn-pr-return')?.addEventListener('click', () => vscode.postMessage({ type: 'prAction', action: 'return', card, draft: commentDraft }));
       document.getElementById('btn-pr-reject')?.addEventListener('click', () => vscode.postMessage({ type: 'prAction', action: 'reject', card, draft: commentDraft }));
@@ -1168,6 +1488,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
           const fp = btn.getAttribute('data-toggle-viewed');
           if (viewedFiles.has(fp)) viewedFiles.delete(fp);
           else viewedFiles.add(fp);
+          vscode.postMessage({ type: 'reviewUiSync', activeFileIdx, viewed: [...viewedFiles] });
           renderExplorer();
         });
       });
@@ -1186,6 +1507,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
           const f = files[activeFileIdx];
           cursorLine = f && f.hunks && f.hunks[0] ? f.hunks[0].anchorNewLine : 1;
           suggestionOpen = false;
+          vscode.postMessage({ type: 'reviewUiSync', activeFileIdx, viewed: [...viewedFiles] });
           renderExplorer();
           scrollLineIntoView(cursorLine);
         });
@@ -1232,6 +1554,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       if (!f) return;
       if (viewedFiles.has(f.filePath)) viewedFiles.delete(f.filePath);
       else viewedFiles.add(f.filePath);
+      vscode.postMessage({ type: 'reviewUiSync', activeFileIdx, viewed: [...viewedFiles] });
       renderExplorer();
     }
 
@@ -1294,18 +1617,68 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       }
     });
 
+    function applyContextMeta(meta) {
+      if (!meta) return;
+      const prevRepo = activeRepoDir;
+      if (meta.activeRepoDir !== undefined) activeRepoDir = meta.activeRepoDir || null;
+      if (meta.activeRepoName !== undefined) activeRepoName = meta.activeRepoName || null;
+      if (meta.activeBranch !== undefined) activeBranch = meta.activeBranch || '';
+      if (activeRepoDir && (meta.syncRepoFilter || !initializedScope)) {
+        repoFilter = activeRepoDir;
+        initializedScope = true;
+        if (prevRepo && prevRepo !== activeRepoDir) {
+          onlyCurrentBranch = false;
+        }
+      }
+    }
+
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (msg.type === 'boardData') {
         boardState = msg.payload;
+        applyContextMeta(msg.payload);
         if (mode === 'board') renderBoard();
+      } else if (msg.type === 'contextSync') {
+        applyContextMeta(msg.payload);
+        if (mode === 'board' && boardState) renderBoard();
       } else if (msg.type === 'prDetailData') {
         detailState = msg.payload;
         mode = 'explorer';
-        activeFileIdx = 0;
-        const firstFile = detailState.files && detailState.files[0];
+        if (msg.compareMode === 'guide' || msg.compareMode === 'split') {
+          compareMode = msg.compareMode;
+        }
+        if (typeof msg.hideInnerSidebar === 'boolean') {
+          showInnerSidebar = !msg.hideInnerSidebar;
+        }
+        activeFileIdx = typeof msg.activeFileIdx === 'number'
+          ? Math.min(msg.activeFileIdx, Math.max(0, (detailState.files || []).length - 1))
+          : 0;
+        const firstFile = detailState.files && detailState.files[activeFileIdx];
         cursorLine = firstFile && firstFile.hunks && firstFile.hunks[0] ? firstFile.hunks[0].anchorNewLine : 1;
         renderExplorer();
+      } else if (msg.type === 'setReviewSelection') {
+        if (msg.compareMode === 'guide' || msg.compareMode === 'split') {
+          compareMode = msg.compareMode;
+        }
+        if (typeof msg.hideInnerSidebar === 'boolean') {
+          showInnerSidebar = !msg.hideInnerSidebar;
+        }
+        if (Array.isArray(msg.viewed)) {
+          viewedFiles = new Set(msg.viewed);
+        }
+        if (detailState && typeof msg.activeFileIdx === 'number') {
+          activeFileIdx = Math.min(msg.activeFileIdx, Math.max(0, (detailState.files || []).length - 1));
+          const f = detailState.files && detailState.files[activeFileIdx];
+          cursorLine = f && f.hunks && f.hunks[0] ? f.hunks[0].anchorNewLine : 1;
+          mode = 'explorer';
+          renderExplorer();
+          scrollLineIntoView(cursorLine);
+        } else if (detailState && mode === 'explorer') {
+          renderExplorer();
+        }
+      } else if (msg.type === 'switchToBoard') {
+        mode = 'board';
+        if (boardState) renderBoard();
       } else if (msg.type === 'commentPosted') {
         if (msg.ok) {
           commentDraft = '';

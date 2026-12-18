@@ -700,6 +700,72 @@ describe('core utilities', () => {
     expect(hits[0].file).toBe('src/consumer.ts');
     expect(hits[0].line).toBe(1);
   });
+
+  test('CLI dxContext syncs terminal repo & branch selection with VS Code DX extension', async () => {
+    const { writeDxContext, readDxContext: readCliDxContext } = await import('../src/core/dxContext.ts');
+    const { writeCdTarget } = await import('../src/core/exec.ts');
+    const { readDxContext: readExtDxContext, discoverWorkspaceRepos } = await import(
+      '../vscode-extension/src/gitBridge.ts'
+    );
+
+    const prevDataDir = process.env.REPOS_DATA_DIR;
+    const prevCdFile = process.env.REPOS_CD_FILE;
+    const dxDataDir = path.join(tmpBase, 'dx-sync-data');
+    const sampleRepo = path.join(tmpBase, 'dx-sync-repo');
+    fs.mkdirSync(path.join(sampleRepo, 'apps', 'web'), { recursive: true });
+    run('git', ['init', '-b', 'main'], sampleRepo);
+    run('git', ['config', 'user.email', 'test@example.com'], sampleRepo);
+    run('git', ['config', 'user.name', 'Test User'], sampleRepo);
+    fs.writeFileSync(path.join(sampleRepo, 'apps', 'web', 'index.ts'), 'export const ok = true;\n');
+    run('git', ['add', '-A'], sampleRepo);
+    run('git', ['commit', '-m', 'chore/init'], sampleRepo);
+    run('git', ['checkout', '-b', 'feat/dx-console-sync'], sampleRepo);
+
+    try {
+      process.env.REPOS_DATA_DIR = dxDataDir;
+      delete process.env.REPOS_CD_FILE;
+
+      // 1. Explicit CLI writeDxContext (e.g. TUI key `t`)
+      const written = writeDxContext({
+        repoDir: sampleRepo,
+        repoName: 'dx-sync-repo',
+        targetDir: path.join(sampleRepo, 'apps', 'web'),
+        branch: 'feat/dx-console-sync',
+        source: 'tui-t',
+      });
+      expect(written).not.toBeNull();
+      expect(written!.branch).toBe('feat/dx-console-sync');
+
+      // 2. Both CLI and VS Code extension read the exact same live context
+      const cliRead = readCliDxContext();
+      const extRead = readExtDxContext();
+      expect(cliRead).not.toBeNull();
+      expect(extRead).not.toBeNull();
+      expect(extRead!.repoDir).toBe(path.resolve(sampleRepo));
+      expect(extRead!.branch).toBe('feat/dx-console-sync');
+      expect(extRead!.source).toBe('tui-t');
+
+      // 3. Extension discovers the terminal-selected repo even if not directly in workspaceFolders
+      const discovered = discoverWorkspaceRepos([], undefined, [extRead!.repoDir]);
+      expect(discovered.length).toBe(1);
+      expect(discovered[0].name).toBe('dx-sync-repo');
+      expect(discovered[0].currentBranch).toBe('feat/dx-console-sync');
+
+      // 4. writeCdTarget updates dx-context.json even without REPOS_CD_FILE set
+      run('git', ['checkout', 'main'], sampleRepo);
+      const cdResult = writeCdTarget(path.join(sampleRepo, 'apps', 'web'));
+      expect(cdResult).toBe(false);
+      const afterCd = readExtDxContext();
+      expect(afterCd).not.toBeNull();
+      expect(afterCd!.branch).toBe('main');
+      expect(afterCd!.repoDir).toBe(path.resolve(sampleRepo));
+    } finally {
+      if (prevDataDir === undefined) delete process.env.REPOS_DATA_DIR;
+      else process.env.REPOS_DATA_DIR = prevDataDir;
+      if (prevCdFile === undefined) delete process.env.REPOS_CD_FILE;
+      else process.env.REPOS_CD_FILE = prevCdFile;
+    }
+  });
 });
 
 describe('compiled repos binary (non-TTY integration)', () => {

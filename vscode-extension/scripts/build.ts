@@ -56,8 +56,11 @@ try {
   fs.mkdirSync(path.join(stageExt, 'media'), { recursive: true });
 
   fs.copyFileSync(extPkgPath, path.join(stageExt, 'package.json'));
-  fs.copyFileSync(path.join(outDir, 'extension.js'), path.join(stageExt, 'dist', 'extension.js'));
+  fs.copyFileSync(outDir + '/extension.js', path.join(stageExt, 'dist', 'extension.js'));
   fs.copyFileSync(path.join(extRoot, 'media', 'icon.svg'), path.join(stageExt, 'media', 'icon.svg'));
+  fs.copyFileSync(path.join(extRoot, 'media', 'activity-icon.svg'), path.join(stageExt, 'media', 'activity-icon.svg'));
+  fs.copyFileSync(path.join(extRoot, 'media', 'kanban-icon.svg'), path.join(stageExt, 'media', 'kanban-icon.svg'));
+  fs.copyFileSync(path.join(extRoot, 'media', 'review-icon.svg'), path.join(stageExt, 'media', 'review-icon.svg'));
   if (fs.existsSync(path.join(repoRoot, 'README.md'))) {
     fs.copyFileSync(path.join(repoRoot, 'README.md'), path.join(stageExt, 'README.md'));
   }

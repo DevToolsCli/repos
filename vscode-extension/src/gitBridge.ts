@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   analyzeFileDiff,
@@ -264,17 +265,69 @@ function inspectRepoMeta(repoDir: string): DiscoveredRepo {
   };
 }
 
+export interface DxContextRecord {
+  repoDir: string;
+  repoName: string;
+  targetDir: string;
+  branch: string;
+  source: string;
+  updatedAt: number;
+}
+
+export function dxContextFilePath(): string {
+  if (process.env.REPOS_DATA_DIR) {
+    return path.join(path.resolve(process.env.REPOS_DATA_DIR), 'dx-context.json');
+  }
+  if (process.platform === 'win32') {
+    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return path.join(base, 'repos', 'dx-context.json');
+  }
+  const base = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+  return path.join(base, 'repos', 'dx-context.json');
+}
+
+export function readDxContext(): DxContextRecord | null {
+  try {
+    const filePath = dxContextFilePath();
+    if (!fs.existsSync(filePath)) return null;
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<DxContextRecord>;
+    if (!raw || typeof raw.repoDir !== 'string' || !raw.repoDir.trim()) return null;
+    return {
+      repoDir: path.resolve(raw.repoDir),
+      repoName: typeof raw.repoName === 'string' && raw.repoName.trim() ? raw.repoName : path.basename(raw.repoDir),
+      targetDir: typeof raw.targetDir === 'string' && raw.targetDir.trim() ? path.resolve(raw.targetDir) : path.resolve(raw.repoDir),
+      branch: typeof raw.branch === 'string' && raw.branch.trim() ? raw.branch : 'HEAD',
+      source: typeof raw.source === 'string' ? raw.source : 'cli',
+      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function resolveGitRepoDirForPath(dir: string): string | null {
+  return resolveGitTopLevel(dir);
+}
+
 /**
  * Discovers ALL git repositories across multi-root VS Code workspaces, including
  * nested sub-repos under a `repos.config.json` root folder (solving Git Graph's multi-workspace bug).
  */
-export function discoverWorkspaceRepos(workspacePaths: string[], workspaceFilePath?: string): DiscoveredRepo[] {
+export function discoverWorkspaceRepos(
+  workspacePaths: string[],
+  workspaceFilePath?: string,
+  extraRepoDirs: string[] = []
+): DiscoveredRepo[] {
   const repoDirs = new Set<string>();
 
   const registerIfGit = (candidate: string) => {
     const top = resolveGitTopLevel(candidate);
     if (top) repoDirs.add(top);
   };
+
+  for (const extra of extraRepoDirs) {
+    registerIfGit(extra);
+  }
 
   const scanChildrenForSubRepos = (parentDir: string) => {
     if (!parentDir || !fs.existsSync(parentDir)) return;

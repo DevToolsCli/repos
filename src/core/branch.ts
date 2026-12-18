@@ -11,6 +11,7 @@ import {
   saveBranchDefaultFocus,
   saveRepoPinsConfig,
 } from './config.ts';
+import { writeDxContext } from './dxContext.ts';
 import { git, gitOut } from './exec.ts';
 import { recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
 import {
@@ -333,11 +334,13 @@ export function switchBranch(
   if (current === branchName) {
     triggerNxAutoInstall(repoDir);
     const focus = focusSubfolderFor(ctx, repoName, branchName, loadState(ctx));
+    const targetDir = focus ? path.join(repoDir, focus) : repoDir;
+    writeDxContext({ repoDir, repoName, targetDir, branch: branchName, source: 'switch' });
     return {
       branch: branchName,
       alreadyCurrent: true,
       focus,
-      targetDir: focus ? path.join(repoDir, focus) : repoDir,
+      targetDir,
     };
   }
 
@@ -367,11 +370,13 @@ export function switchBranch(
   }
   triggerNxAutoInstall(repoDir);
   const focus = focusSubfolderFor(ctx, repoName, branchName, loadState(ctx));
+  const targetDir = focus ? path.join(repoDir, focus) : repoDir;
+  writeDxContext({ repoDir, repoName, targetDir, branch: branchName, source: 'switch' });
   return {
     branch: branchName,
     alreadyCurrent: false,
     focus,
-    targetDir: focus ? path.join(repoDir, focus) : repoDir,
+    targetDir,
   };
 }
 
@@ -483,6 +488,8 @@ export function createBranch(
   } catch {
     /* ignore */
   }
+
+  writeDxContext({ repoDir, targetDir: repoDir, branch, source: 'new-branch' });
 
   return { branch, base, commitMessage, pr, prWarning, dirtyWarning };
 }

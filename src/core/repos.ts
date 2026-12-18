@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadAutoRepoManager, runAutoRepoInstall } from './auto.ts';
 import { CONFIG_FILENAME, fetchRemoteReposConfig, isRepoAllowed, normalizeConfig, parseJsonc } from './config.ts';
+import { writeDxContext } from './dxContext.ts';
 import { gh, gitAsync, IS_WIN, openInEditor, openInteractiveShell, runCommand, runCommandAsync } from './exec.ts';
 import { recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
 import {
@@ -793,6 +794,13 @@ export function openRepoTerminal(ctx: WorkspaceContext, repo: string): { dir: st
   const focus = branch ? focusSubfolderFor(ctx, repo, branch, state) : null;
   const dir = focus ? path.join(baseDir, focus) : baseDir;
   const label = focus ? `${repo}/${focus}` : repo;
+  writeDxContext({
+    repoDir: baseDir,
+    repoName: repo,
+    targetDir: dir,
+    branch,
+    source: 'terminal',
+  });
   openInteractiveShell(dir);
   return { dir, label };
 }
