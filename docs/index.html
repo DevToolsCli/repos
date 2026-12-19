@@ -47,7 +47,7 @@
         <nav class="nav-links" aria-label="Navegación principal">
           <a href="#instalacion">Quickstart</a>
           <a href="#novedades">Novedades</a>
-          <a href="#simulador">Simulador</a>
+          <a href="./simulator.html">Simulador</a>
           <a href="./docs.html">Documentación</a>
           <a href="#comparativa">Comparativa</a>
           <a href="#planes">Planes</a>
@@ -108,7 +108,7 @@
           <div class="hero-cta">
             <a href="#instalacion" class="btn btn-primary">Quickstart · Instalar</a>
             <a href="./docs.html" class="btn btn-secondary">Documentación</a>
-            <a href="#simulador" class="btn btn-subtle">Probar simulador</a>
+            <a href="./simulator.html" class="btn btn-subtle">Abrir simulador →</a>
           </div>
         </div>
 
@@ -448,7 +448,7 @@ bun run install:bin</code></pre>
             <p>
               Conecta tu <strong>Personal API Key</strong> (<code>repos linear login</code>) y vincula el equipo/proyecto en <code>repos.config.json</code>. Consulta solo tareas en <strong>Backlog</strong>, autocompleta códigos (<code>DEV-104</code>) en ramas, PRs y commits, y muestra el Backlog en el panel lateral DX cuando no hay ningún PR abierto. 100% resiliente sin configurar.
             </p>
-            <button type="button" class="spotlight-cta" data-sim-launch="repos linear">Probar panel Linear →</button>
+            <a class="spotlight-cta" href="./simulator.html?run=repos+linear">Probar panel Linear →</a>
           </article>
 
           <article class="spotlight-card">
@@ -460,7 +460,7 @@ bun run install:bin</code></pre>
             <p>
               <strong>Circuito</strong> de ramas/commits/PRs y panel único de <strong>Pull Requests</strong> que muestra Kanban + Backlog Linear cuando exploras, y se transforma en <strong>Comparador Fantasma</strong> al abrir un PR. Incluye modal nativo <strong>Nueva Rama + PR</strong>, gatito de progreso al integrar, vista de cuota GitHub API y sincronización automática de Source Control.
             </p>
-            <button type="button" class="spotlight-cta" data-ext-launch="board">Probar Kanban + Linear →</button>
+            <a class="spotlight-cta" href="./simulator.html?ext=board">Probar Kanban + Linear →</a>
           </article>
 
           <article class="spotlight-card">
@@ -472,7 +472,7 @@ bun run install:bin</code></pre>
             <p>
               Marca archivos y carpetas desde tu carpeta actual a la izquierda; navega <strong>Repositorios → Ramas → Carpetas</strong> a la derecha. Elige crear una rama adicional o aplicar directo en <code>main</code>, con commit automático y push vía worktree aislado.
             </p>
-            <button type="button" class="spotlight-cta" data-sim-launch="repos copy">Probar en el simulador →</button>
+            <a class="spotlight-cta" href="./simulator.html?run=repos+copy">Probar en el simulador →</a>
           </article>
 
           <article class="spotlight-card">
@@ -484,7 +484,7 @@ bun run install:bin</code></pre>
             <p>
               Al iniciar <code>repos</code> escanea en segundo plano tus ramas locales cuyo PR ya fue cerrado o integrado y cuyo origen dejó de existir, preguntándote si deseas limpiarlas. También limpia ramas locales sin PR con filtros por categoría.
             </p>
-            <button type="button" class="spotlight-cta" data-sim-launch="repos pr br">Probar en el simulador →</button>
+            <a class="spotlight-cta" href="./simulator.html?run=repos+pr+br">Probar en el simulador →</a>
           </article>
 
           <article class="spotlight-card">
@@ -496,7 +496,7 @@ bun run install:bin</code></pre>
             <p>
               <code>[Acciones]</code> se organiza en <strong>Sincronización</strong>, <strong>Actualizar/Instalar</strong>, <strong>Configuración</strong> (incluye Linear) y <strong>Repo</strong>. Los comandos largos muestran barras de progreso en TTY (silenciosas en <code>--json</code>) y salir sin sub-repos visibles redirige tu terminal al repo raíz en Linux, macOS y Windows.
             </p>
-            <button type="button" class="spotlight-cta" data-sim-launch="repos">Abrir panel en simulador →</button>
+            <a class="spotlight-cta" href="./simulator.html?run=repos">Abrir panel en simulador →</a>
           </article>
 
           <article class="spotlight-card">
@@ -508,174 +508,49 @@ bun run install:bin</code></pre>
             <p>
               Al abrir <code>repos</code> por primera vez te pregunta si activar el auto-update en segundo plano. Actívalo o desactívalo en cualquier momento desde <strong>[Acciones] → Actualizar/Instalar</strong> o con <code>repos upgrade --auto-update on|off</code>; valida cabeceras ELF/PE y sincroniza <code>repos-vscode.vsix</code>.
             </p>
-            <button type="button" class="spotlight-cta" data-sim-launch="repos upgrade --check">Probar comprobación →</button>
+            <a class="spotlight-cta" href="./simulator.html?run=repos+upgrade+--check">Probar comprobación →</a>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 2: INTERACTIVE IDE + TERMINAL SIMULATOR -->
+    <!-- SECTION 2: INTERACTIVE SIMULATOR LAUNCHER (Dedicated page at ./simulator.html) -->
     <section id="simulador" class="section section-surface">
-      <div class="container container-wide">
+      <div class="container">
         <div class="section-head">
-          <h2>Simulador interactivo</h2>
+          <p class="eyebrow">Playground interactivo · Página dedicada</p>
+          <h2>Prueba <code>repos</code> y VS Code DX sin instalar nada.</h2>
           <p>
-            Explora cómo trabaja <code>repos</code> dentro de un editor junto a un tablero en vivo (<code>Backlog</code> → <code>To Do</code> → <code>In Process</code> → <code>Review</code> → <code>Done</code>). Crea una rama con el código de tarea (<code>DEV-104</code>), haz tu primer commit, pide review e integra o devuelve el PR para ver todo el ciclo en tiempo real.
+            El simulador interactivo ahora vive en su propia página a pantalla completa con terminal TUI navegable por teclado, extensión <strong>VS Code DX</strong> (Circuito, Kanban PR, Backlog Linear y Comparador) y tablero de Pull Requests en vivo.
           </p>
         </div>
 
-        <!-- Quick launch demo pills -->
-        <div class="demo-toolbar" aria-label="Comandos de demostración rápida">
-          <span class="demo-toolbar-label">Probar comando:</span>
-          <div class="demo-chips" id="demo-chips">
-            <button class="chip" data-run="repos">repos</button>
-            <button class="chip chip-accent" data-run="repos linear">repos linear</button>
-            <button class="chip" data-run="repos linear backlog">linear backlog</button>
-            <button class="chip" data-run="repos branch">repos branch</button>
-            <button class="chip chip-accent" data-run="repos new branch feat/DEV-104">new branch DEV-104</button>
-            <button class="chip" data-run="repos delete branch">delete branch</button>
-            <button class="chip" data-run="repos commit">repos commit</button>
-            <button class="chip" data-run="repos review">repos review</button>
-            <button class="chip" data-run="repos inbox">repos inbox</button>
-            <button class="chip" data-run="repos returned">repos returned</button>
-            <button class="chip" data-run="repos focus">repos focus</button>
-            <button class="chip" data-run="repos to">repos to</button>
-            <button class="chip" data-run="repos copy">repos copy</button>
-            <button class="chip" data-run="repos pr br">repos pr br</button>
-            <button class="chip" data-run="repos upgrade --check">repos upgrade</button>
-            <button class="chip chip-accent" data-ext-launch="circuit">VS Code DX: Circuito</button>
-            <button class="chip chip-accent" data-ext-launch="board">VS Code DX: PR + Linear</button>
-            <button class="chip chip-accent" data-ext-launch="explorer">VS Code DX: Comparador PR</button>
-            <button class="chip" data-run="repos doctor">repos doctor</button>
-            <button class="chip" data-run="repos config">repos config</button>
-            <button class="chip chip-muted" data-run="repos list --json">list --json</button>
-          </div>
-          <button class="btn btn-subtle btn-xs" id="sim-reset-btn" title="Restaurar estado inicial del simulador">Reiniciar</button>
+        <div class="modes-grid">
+          <article class="mode-card">
+            <span class="mode-tag">Terminal TUI en vivo</span>
+            <h3>Flujo completo de comandos CLI</h3>
+            <p>
+              Ejecuta <code>repos</code>, <code>repos linear</code>, <code>repos new branch feat/DEV-104</code>, <code>repos commit</code>, <code>repos copy</code>, <code>repos pr br</code>, <code>repos focus</code>, <code>repos config</code> y salida <code>--json</code> en una terminal simulada.
+            </p>
+            <p style="margin-top:10px;"><a href="./simulator.html">Abrir terminal simulada →</a></p>
+          </article>
+
+          <article class="mode-card">
+            <span class="mode-tag mode-tag-alt">VS Code DX + Tablero PR</span>
+            <h3>Circuito, Kanban Linear y Comparador</h3>
+            <p>
+              Alterna los paneles de la Activity Bar, crea una rama + PR desde el modal nativo con autocompletado Linear y sigue cada cambio en el tablero <code>Backlog → To Do → In Process → Review → Done</code>.
+            </p>
+            <p style="margin-top:10px;">
+              <a href="./simulator.html?ext=board">Abrir Kanban + Linear →</a> · <a href="./simulator.html?ext=explorer">Abrir Comparador PR →</a>
+            </p>
+          </article>
         </div>
 
-        <!-- Unified Dock: Simulated Editor + Live Task/PR Board right beside it -->
-        <div class="sim-dock">
-          <!-- Simulated Editor + Integrated Terminal -->
-          <div class="ide-frame" id="ide-frame">
-          <!-- Editor Titlebar -->
-          <div class="ide-titlebar">
-            <div class="ide-dots" aria-hidden="true">
-              <span></span><span></span><span></span>
-            </div>
-            <div class="ide-title-text">
-              <span id="ide-workspace-name">acme-workspace.code-workspace</span>
-              <span class="ide-title-sep">—</span>
-              <span id="ide-active-file-title">SearchBar.tsx</span>
-            </div>
-            <div class="ide-title-right">
-              <span class="ide-badge" id="ide-mode-pill">Modo A · root</span>
-            </div>
-          </div>
-
-          <!-- IDE Main Area -->
-          <div class="ide-body">
-            <!-- Activity Bar (interactive VS Code DX sections) -->
-            <div class="ide-activity" role="tablist" aria-label="Barra de actividades de VS Code DX">
-              <button type="button" class="act-icon active" data-act-view="explorer" title="Explorador de archivos">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
-                </svg>
-              </button>
-              <button type="button" class="act-icon" data-act-view="circuit" title="Repos DX · Circuito de ramas y commits">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="6" cy="5.5" r="2.2" /><circle cx="6" cy="18.5" r="2.2" /><circle cx="17.5" cy="12" r="2.2" />
-                  <path d="M6 7.7v8.6M6 15.5l4-3.5h5.3" />
-                </svg>
-                <span class="act-badge" id="act-changes-badge">2</span>
-              </button>
-              <button type="button" class="act-icon" data-act-view="kanban" title="Repos DX · Pull Requests (Kanban, Backlog Linear y Comparador unificados)">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" /><line x1="15" y1="4" x2="15" y2="20" />
-                </svg>
-                <span class="act-badge act-badge-amber" id="act-pr-badge">3</span>
-              </button>
-            </div>
-
-            <!-- Explorer / DX Sidebar -->
-            <aside class="ide-sidebar" aria-label="Barra lateral de VS Code DX simulado">
-              <div class="sidebar-header">
-                <span id="sidebar-title-label">EXPLORER</span>
-                <span class="sidebar-sub" id="sidebar-visible-count">4 visibles</span>
-              </div>
-              <div class="sidebar-tree" id="ide-explorer-tree"></div>
-              <div class="sidebar-circuit" id="ide-circuit-panel" aria-label="Panel Repos DX de la extensión VS Code"></div>
-            </aside>
-
-            <!-- Editor + Integrated Terminal split -->
-            <div class="ide-workspace-col">
-              <!-- Code Editor Pane -->
-              <div class="ide-editor">
-                <div class="editor-tabs" id="ide-editor-tabs"></div>
-                <div class="editor-breadcrumb" id="ide-breadcrumb"></div>
-                <div class="editor-code" id="ide-code-view"></div>
-              </div>
-
-              <!-- Integrated Terminal Pane -->
-              <div class="ide-terminal-wrap" id="ide-terminal-wrap">
-                <div class="term-header">
-                  <div class="term-tabs">
-                    <span class="term-tab active">TERMINAL</span>
-                    <span class="term-cwd" id="term-cwd-label">~/acme-workspace/frontend-web/packages/catalog</span>
-                  </div>
-                  <div class="term-controls">
-                    <span class="term-focus-hint" id="term-focus-hint">Haz clic aquí y usa el teclado</span>
-                  </div>
-                </div>
-
-                <!-- Interactive Terminal Viewport -->
-                <div class="term-screen" id="term-screen" tabindex="0" role="application" aria-label="Terminal interactiva simulada de repos"></div>
-
-                <!-- On-screen key helper (for mouse/touch exploration) -->
-                <div class="term-keypad" id="term-keypad" aria-label="Controles de teclado táctiles">
-                  <span class="keypad-label">Teclas rápidas:</span>
-                  <button class="keycap" data-key="ArrowUp">↑</button>
-                  <button class="keycap" data-key="ArrowDown">↓</button>
-                  <button class="keycap" data-key="ArrowLeft">←</button>
-                  <button class="keycap" data-key="ArrowRight">→</button>
-                  <button class="keycap" data-key=" ">Espacio</button>
-                  <button class="keycap" data-key="t" title="Ir a la carpeta del repo seleccionado">t Term</button>
-                  <button class="keycap" data-key="Ctrl+N" title="Crear rama nueva dentro de repos branch">Ctrl+N</button>
-                  <button class="keycap" data-key="Tab">Tab</button>
-                  <button class="keycap" data-key="m" title="Alternar Copiar / Mover dentro de repos copy">m Copiar/Mover</button>
-                  <button class="keycap" data-key="+">+ Anclar</button>
-                  <button class="keycap" data-key="-">- Inicial</button>
-                  <button class="keycap keycap-primary" data-key="Enter">Enter</button>
-                  <button class="keycap" data-key="Escape">Esc</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- IDE Status Bar -->
-          <div class="ide-statusbar">
-            <div class="sb-left">
-              <span class="sb-item sb-branch" id="sb-branch">⎇ feat/search-filter</span>
-              <span class="sb-item" id="sb-sync">↑5 ↓1</span>
-              <span class="sb-item" id="sb-focus">◎ packages/catalog</span>
-              <span class="sb-item sb-pr" id="sb-prs">PR:3</span>
-            </div>
-            <div class="sb-right">
-              <span class="sb-item" id="sb-guard">focusGuard: warn</span>
-              <span class="sb-item">acme-dev</span>
-              <span class="sb-item">repos v2.3.1</span>
-            </div>
-          </div>
-        </div>
-
-          <!-- Docked Live Task / PR Board Panel -->
-          <aside class="board-panel" id="board-panel" aria-label="Tablero en vivo del ciclo de ramas y Pull Requests">
-            <div class="board-header">
-              <span class="board-title">TABLERO · CICLO PR</span>
-              <span class="board-live-pill">En vivo</span>
-            </div>
-            <div class="board-lanes" id="board-lanes"></div>
-            <div class="board-guide" id="board-guide"></div>
-          </aside>
+        <div style="margin-top: 20px; display: flex; gap: 12px; flex-wrap: wrap;">
+          <a href="./simulator.html" class="btn btn-primary">Abrir simulador interactivo</a>
+          <a href="./simulator.html?ext=circuit" class="btn btn-secondary">Ver Circuito VS Code DX</a>
+          <a href="./simulator.html?run=repos+copy" class="btn btn-secondary">Probar repos copy</a>
         </div>
       </div>
     </section>
@@ -833,6 +708,7 @@ bun run install:bin</code></pre>
         <strong>repos</strong> · DevToolsCli · TypeScript + React (Ink) + Bun
       </div>
       <div class="footer-links">
+        <a href="./simulator.html">Simulador</a>
         <a href="./docs.html">Documentación</a>
         <a href="https://devtoolscli.github.io/.github/">Catálogo DevToolsCli</a>
         <a href="https://www.npmjs.com/package/@devtoolscli/repos" target="_blank" rel="noopener">npm</a>
@@ -845,6 +721,6 @@ bun run install:bin</code></pre>
   </footer>
 
   <script src="https://devtoolscli.github.io/.github/org-nav.js" defer></script>
-  <script src="./simulator.js"></script>
+  <script src="./landing.js"></script>
 </body>
 </html>

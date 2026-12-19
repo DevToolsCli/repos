@@ -2188,6 +2188,7 @@ code {
   font-size: 13px;
   font-weight: 600;
   color: var(--accent);
+  text-decoration: none;
   cursor: pointer;
 }
 

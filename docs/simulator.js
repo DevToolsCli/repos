@@ -4772,6 +4772,31 @@
     termScreenEl.focus();
   });
 
-  // Boot directly into the interactive `repos` dashboard TUI so the demo is alive immediately
-  openDashboardTui('view');
+  // Boot directly into requested view via URL query (?run=... or ?ext=...) or default dashboard TUI
+  const bootParams = new URLSearchParams(window.location.search);
+  const bootExt = bootParams.get('ext');
+  const bootRun = bootParams.get('run');
+  if (bootExt === 'circuit') {
+    openDashboardTui('view');
+    st.ext.sidebarView = 'circuit';
+    renderIDE();
+  } else if (bootExt === 'board') {
+    openDashboardTui('view');
+    st.ext.sidebarView = 'kanban';
+    st.activeFile = '__ext_board__';
+    renderIDE();
+  } else if (bootExt === 'explorer') {
+    openDashboardTui('view');
+    st.ext.sidebarView = 'review';
+    st.activeFile = '__ext_explorer__';
+    st.ext.fileIdx = 0;
+    st.ext.cursorLine = 6;
+    renderIDE();
+  } else if (bootRun) {
+    st.tui = null;
+    st.inputBuf = '';
+    runShellCommand(bootRun);
+  } else {
+    openDashboardTui('view');
+  }
 })();
