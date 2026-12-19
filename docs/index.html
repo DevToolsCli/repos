@@ -130,134 +130,88 @@
       </div>
     </section>
 
-    <!-- SECTION 1: INSTALLATION (Primary option visible, alternatives collapsed) -->
+    <!-- SECTION 1: INSTALLATION (Primary option with shell integration visible, alternatives collapsed) -->
     <section id="instalacion" class="section section-surface">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Instalación rápida</p>
           <h2>Empieza en menos de un minuto con un solo comando.</h2>
           <p>
-            La forma recomendada instala <code>repos</code> globalmente en Linux, macOS y Windows. Si no usas Node.js o prefieres binarios nativos, despliega las opciones alternativas debajo.
+            La instalación recomendada descarga el binario nativo sin permisos de administrador, instala la extensión <strong>VS Code DX</strong> y activa la <strong>integración de shell</strong> para cambiar de carpeta automáticamente en <code>focus</code>, <code>into</code> y al volver al repo raíz.
           </p>
         </div>
 
-        <!-- Preferred / Recommended installation card -->
+        <!-- Preferred / Recommended installation card (with shell integration included) -->
         <div class="install-primary-card">
           <div class="install-primary-head">
             <div class="install-primary-title">
               <span class="badge-new">RECOMENDADO</span>
-              <h3>Instalar con <code>npm</code> (Linux, macOS y Windows)</h3>
+              <h3>Instalación con integración de shell incluida</h3>
             </div>
-            <a class="script-link" href="https://www.npmjs.com/package/@devtoolscli/repos" target="_blank" rel="noopener">Ver en npm ↗</a>
+            <div class="install-os-switch" role="tablist" aria-label="Sistema operativo">
+              <button type="button" class="pivot-tab active" role="tab" aria-selected="true" data-tab="linux">Linux / WSL</button>
+              <button type="button" class="pivot-tab" role="tab" aria-selected="false" data-tab="windows">Windows (PowerShell)</button>
+            </div>
           </div>
 
-          <div class="code-box">
-            <pre><code id="cmd-npm-main">npm install -g @devtoolscli/repos</code></pre>
-            <button class="copy-btn" data-copy="cmd-npm-main">Copiar</button>
+          <div class="tab-panel install-primary-panel active" id="panel-linux" role="tabpanel">
+            <div class="step-label">
+              <span>Instalar o actualizar en Linux / WSL con integración de shell (<code>~/.bashrc</code> / <code>~/.zshrc</code>)</span>
+              <a class="script-link" href="./install.sh" target="_blank" rel="noopener">Ver install.sh ↗</a>
+            </div>
+            <div class="code-box">
+              <pre><code id="cmd-linux-hook">curl -fsSL https://devtoolscli.github.io/repos/install.sh | bash -s -- --shell-hook</code></pre>
+              <button class="copy-btn" data-copy="cmd-linux-hook">Copiar</button>
+            </div>
+            <div class="install-primary-meta">
+              <span><strong>Sin <code>sudo</code>:</strong> guarda el binario en <code>~/.local/bin/repos</code> y lo agrega al <code>PATH</code>.</span>
+              <span><strong>Primer paso:</strong> reinicia tu terminal (o ejecuta <code>source ~/.bashrc</code> / <code>~/.zshrc</code>) y corre <code>repos</code>.</span>
+            </div>
           </div>
 
-          <div class="install-primary-meta">
-            <span><strong>Requisitos:</strong> Node.js ≥ 18 (también funciona con <code>pnpm add -g</code> o <code>bun add -g</code>).</span>
-            <span><strong>Primer paso:</strong> ejecuta <code>repos</code> para validar <code>git</code>/<code>gh</code> e instalar automáticamente la extensión VS Code DX.</span>
+          <div class="tab-panel install-primary-panel" id="panel-windows" role="tabpanel">
+            <div class="step-label">
+              <span>Instalar o actualizar en Windows PowerShell con integración de shell (<code>$PROFILE</code>)</span>
+              <a class="script-link" href="./install.ps1" target="_blank" rel="noopener">Ver install.ps1 ↗</a>
+            </div>
+            <div class="code-box">
+              <pre><code id="cmd-win-hook">$env:REPOS_SHELL_HOOK="1"; irm https://devtoolscli.github.io/repos/install.ps1 | iex</code></pre>
+              <button class="copy-btn" data-copy="cmd-win-hook">Copiar</button>
+            </div>
+            <div class="install-primary-meta">
+              <span><strong>Sin permisos de administrador:</strong> guarda <code>repos.exe</code> en <code>%LOCALAPPDATA%\repos\bin</code> y configura el <code>PATH</code> del usuario.</span>
+              <span><strong>Primer paso:</strong> abre una nueva terminal de PowerShell y ejecuta <code>repos</code>.</span>
+            </div>
           </div>
         </div>
 
         <!-- Collapsed alternative installation methods -->
         <div class="install-alt-wrap">
-          <p class="install-alt-heading">Otras opciones de instalación y configuración opcional</p>
+          <p class="install-alt-heading">Otras opciones de instalación</p>
           <div class="doc-accordion install-alt-accordion">
             <details class="doc-card">
               <summary class="doc-summary">
                 <div class="doc-summary-main">
-                  <span class="doc-cmd">Linux / WSL · Binario nativo</span>
-                  <h4>Instalar sin Node.js mediante <code>install.sh</code></h4>
-                  <p>Descarga el ejecutable ELF autocontenido en <code>~/.local/bin/repos</code> sin permisos de administrador (<code>sudo</code>).</p>
+                  <span class="doc-cmd">npm · pnpm · bun</span>
+                  <h4>Instalar globalmente vía <code>npm</code> (Node.js ≥ 18)</h4>
+                  <p>Paquete multiplataforma <code>@devtoolscli/repos</code> para Linux, macOS y Windows, más integración de shell manual y <code>npx</code>.</p>
                 </div>
                 <span class="doc-chevron" aria-hidden="true"></span>
               </summary>
               <div class="doc-body">
                 <div class="install-step">
                   <div class="step-label">
-                    <span>Instalar o actualizar con <code>curl</code></span>
-                    <a class="script-link" href="./install.sh" target="_blank" rel="noopener">Ver install.sh ↗</a>
+                    <span>Instalar globalmente con <code>npm</code></span>
+                    <a class="script-link" href="https://www.npmjs.com/package/@devtoolscli/repos" target="_blank" rel="noopener">Ver en npm ↗</a>
                   </div>
                   <div class="code-box">
-                    <pre><code id="cmd-linux-main">curl -fsSL https://devtoolscli.github.io/repos/install.sh | bash</code></pre>
-                    <button class="copy-btn" data-copy="cmd-linux-main">Copiar</button>
+                    <pre><code id="cmd-npm-main">npm install -g @devtoolscli/repos</code></pre>
+                    <button class="copy-btn" data-copy="cmd-npm-main">Copiar</button>
                   </div>
                 </div>
                 <div class="install-step">
                   <div class="step-label">
-                    <span>Con integración de shell incluida (<code>focus</code> / <code>into</code> / regreso a raíz en la misma terminal)</span>
-                  </div>
-                  <div class="code-box">
-                    <pre><code id="cmd-linux-hook">curl -fsSL https://devtoolscli.github.io/repos/install.sh | bash -s -- --shell-hook</code></pre>
-                    <button class="copy-btn" data-copy="cmd-linux-hook">Copiar</button>
-                  </div>
-                </div>
-                <div class="info-bar">
-                  <span class="info-icon" aria-hidden="true">i</span>
-                  <div>
-                    Añade <code>~/.local/bin</code> a tu <code>PATH</code> (<code>~/.bashrc</code> o <code>~/.zshrc</code>) y actualiza solo si existe una release más reciente (soporta <code>--force</code> y <code>--uninstall</code>).
-                  </div>
-                </div>
-              </div>
-            </details>
-
-            <details class="doc-card">
-              <summary class="doc-summary">
-                <div class="doc-summary-main">
-                  <span class="doc-cmd">Windows · Binario nativo</span>
-                  <h4>Instalar sin Node.js mediante <code>install.ps1</code></h4>
-                  <p>Instala <code>repos.exe</code> en <code>%LOCALAPPDATA%\repos\bin</code> y configura el <code>PATH</code> del usuario sin permisos de administrador.</p>
-                </div>
-                <span class="doc-chevron" aria-hidden="true"></span>
-              </summary>
-              <div class="doc-body">
-                <div class="install-step">
-                  <div class="step-label">
-                    <span>PowerShell (<code>irm | iex</code>)</span>
-                    <a class="script-link" href="./install.ps1" target="_blank" rel="noopener">Ver install.ps1 ↗</a>
-                  </div>
-                  <div class="code-box">
-                    <pre><code id="cmd-win-ps">irm https://devtoolscli.github.io/repos/install.ps1 | iex</code></pre>
-                    <button class="copy-btn" data-copy="cmd-win-ps">Copiar</button>
-                  </div>
-                </div>
-                <div class="install-step">
-                  <div class="step-label">
-                    <span>Con integración de PowerShell (<code>$PROFILE</code>) incluida</span>
-                  </div>
-                  <div class="code-box">
-                    <pre><code id="cmd-win-hook">$env:REPOS_SHELL_HOOK="1"; irm https://devtoolscli.github.io/repos/install.ps1 | iex</code></pre>
-                    <button class="copy-btn" data-copy="cmd-win-hook">Copiar</button>
-                  </div>
-                </div>
-                <div class="install-step">
-                  <div class="step-label">
-                    <span>Alternativa desde CMD con <code>curl.exe</code></span>
-                  </div>
-                  <div class="code-box">
-                    <pre><code id="cmd-win-curl">curl.exe -fsSL https://devtoolscli.github.io/repos/install.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -</code></pre>
-                    <button class="copy-btn" data-copy="cmd-win-curl">Copiar</button>
-                  </div>
-                </div>
-              </div>
-            </details>
-
-            <details class="doc-card">
-              <summary class="doc-summary">
-                <div class="doc-summary-main">
-                  <span class="doc-cmd">shell-init · npx · upgrade</span>
-                  <h4>Integración de shell (opcional), probar con <code>npx</code> o actualizar</h4>
-                  <p>Permite que <code>repos focus</code>, <code>into</code>, <code>unfocus</code> y el regreso a raíz cambien tu carpeta actual sin abrir subshells.</p>
-                </div>
-                <span class="doc-chevron" aria-hidden="true"></span>
-              </summary>
-              <div class="doc-body">
-                <div class="install-step">
-                  <div class="step-label">
-                    <span>Activar integración de shell manualmente</span>
+                    <span>Activar integración de shell (recomendado para <code>focus</code> / <code>into</code> / regreso a raíz)</span>
                   </div>
                   <div class="code-box">
                     <pre><code id="cmd-npm-hook"># Bash (~/.bashrc) / Zsh (~/.zshrc)
@@ -279,6 +233,48 @@ npx @devtoolscli/repos --version
 # Actualizar instalación global
 npm install -g @devtoolscli/repos@latest</code></pre>
                     <button class="copy-btn" data-copy="cmd-npm-extra">Copiar</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="doc-card">
+              <summary class="doc-summary">
+                <div class="doc-summary-main">
+                  <span class="doc-cmd">install.sh · install.ps1 · CMD</span>
+                  <h4>Instalar binario nativo sin modificar el perfil de shell (o desde CMD)</h4>
+                  <p>Si prefieres no agregar el hook a <code>~/.bashrc</code>, <code>~/.zshrc</code> o <code>$PROFILE</code>, o necesitas ejecutar el instalador desde CMD.</p>
+                </div>
+                <span class="doc-chevron" aria-hidden="true"></span>
+              </summary>
+              <div class="doc-body">
+                <div class="install-step">
+                  <div class="step-label">
+                    <span>Linux / WSL sin integración de shell</span>
+                    <a class="script-link" href="./install.sh" target="_blank" rel="noopener">Ver install.sh ↗</a>
+                  </div>
+                  <div class="code-box">
+                    <pre><code id="cmd-linux-main">curl -fsSL https://devtoolscli.github.io/repos/install.sh | bash</code></pre>
+                    <button class="copy-btn" data-copy="cmd-linux-main">Copiar</button>
+                  </div>
+                </div>
+                <div class="install-step">
+                  <div class="step-label">
+                    <span>Windows PowerShell sin integración de shell</span>
+                    <a class="script-link" href="./install.ps1" target="_blank" rel="noopener">Ver install.ps1 ↗</a>
+                  </div>
+                  <div class="code-box">
+                    <pre><code id="cmd-win-ps">irm https://devtoolscli.github.io/repos/install.ps1 | iex</code></pre>
+                    <button class="copy-btn" data-copy="cmd-win-ps">Copiar</button>
+                  </div>
+                </div>
+                <div class="install-step">
+                  <div class="step-label">
+                    <span>Windows desde CMD con <code>curl.exe</code></span>
+                  </div>
+                  <div class="code-box">
+                    <pre><code id="cmd-win-curl">curl.exe -fsSL https://devtoolscli.github.io/repos/install.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -</code></pre>
+                    <button class="copy-btn" data-copy="cmd-win-curl">Copiar</button>
                   </div>
                 </div>
               </div>

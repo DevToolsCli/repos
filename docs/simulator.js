@@ -206,6 +206,14 @@
     btn.addEventListener('click', () => activateInstallTab(btn.dataset.tab));
   });
 
+  if (pivotTabs.length) {
+    const ua = navigator.userAgent || '';
+    const defaultOsTab = /Windows/i.test(ua) ? 'windows' : 'linux';
+    if (document.getElementById(`panel-${defaultOsTab}`)) {
+      activateInstallTab(defaultOsTab);
+    }
+  }
+
   document.querySelectorAll('.copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const target = document.getElementById(btn.dataset.copy);

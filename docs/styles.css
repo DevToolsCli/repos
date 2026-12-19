@@ -574,7 +574,36 @@ code {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 16px;
+}
+
+.install-os-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+}
+
+.install-os-switch .pivot-tab {
+  padding: 6px 12px;
+  font-size: 13px;
+  border-bottom: none;
+  border-radius: 3px;
+}
+
+.install-os-switch .pivot-tab.active {
+  background: var(--card-bg);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.install-primary-panel {
+  padding: 0;
 }
 
 .install-primary-title {
