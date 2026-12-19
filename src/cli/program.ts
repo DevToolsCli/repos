@@ -50,7 +50,18 @@ import {
 import { generateDocsGuide } from '../core/docs.ts';
 import { buildFixActionsForReport, diagnoseRepository } from '../core/doctor.ts';
 import { writeDxContext } from '../core/dxContext.ts';
-import { git, gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
+import { git, gitOut, isSamePath, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
+import {
+  clearLinearAuth,
+  fetchLinearBacklogIssues,
+  getLinearApiKey,
+  listLinearTeamsAndProjects,
+  maskLinearApiKey,
+  readLinearAuth,
+  saveLinearAuth,
+  saveLinearProjectToWorkspace,
+  validateLinearApiKey,
+} from '../core/linear.ts';
 import { runNxRootInstallSync, triggerNxAutoInstall } from '../core/nx.ts';
 import { createCliProgress, withCliProgress } from '../core/progress.ts';
 import {
@@ -114,6 +125,7 @@ import {
   ensureInitializedState,
   getCurrentBranch,
   listLocalRepos,
+  getVisibleRepos,
   loadState,
   setRepoVisible,
   updateWorkspace,
@@ -932,6 +944,7 @@ export function buildProgram(): Command {
           const input = await ui.promptPrMeta({
             header: `repos new branch · ${repoName} · ${name}`,
             defaultTitle: name,
+            ctx,
           });
           if (!input) return;
           prTitle = input.title;
@@ -1030,7 +1043,11 @@ export function buildProgram(): Command {
         let body: string | undefined = cmdOpts.body;
         if (tty && title === undefined && body === undefined && !cmdOpts.bodyFile) {
           const ui = await loadUi();
-          const input = await ui.promptPrMeta({ header: `repos pr create · ${repoName} (${branch} → ${base})`, defaultTitle: branch });
+          const input = await ui.promptPrMeta({
+            header: `repos pr create · ${repoName} (${branch} → ${base})`,
+            defaultTitle: branch,
+            ctx,
+          });
           if (!input) return;
           title = input.title;
           body = input.body;
@@ -1379,6 +1396,7 @@ export function buildProgram(): Command {
           header: `repos pr edit · ${repoName} · #${current.number}`,
           defaultTitle: current.title,
           defaultBody: current.body || '',
+          ctx,
         });
         if (!input) return;
         title = input.title;
@@ -1594,6 +1612,13 @@ export function buildProgram(): Command {
       const ctx = getCtx(rt);
       ensureInitializedState(ctx);
       for (const r of repos) setRepoVisible(ctx, r, false);
+      if (ctx.mode === 'root') {
+        const visible = getVisibleRepos(ctx);
+        const hasVisibleSubRepo = [...visible].some((r) => r !== ctx.rootName);
+        if (!hasVisibleSubRepo && !isSamePath(process.cwd(), ctx.rootDir)) {
+          writeCdTarget(ctx.rootDir);
+        }
+      }
       emitOutput(rt, { hidden: repos }, fmt.green(`Ocultos en workspace: ${repos.join(', ')}`));
     });
 
@@ -2464,6 +2489,193 @@ export function buildProgram(): Command {
             : fmt.dim('  Remoto: sin push'),
       ];
       emitOutput(rt, res, lines.join('\n'));
+    });
+
+  // ---------- repos linear (optional Linear Backlog + task-code autocomplete) ----------
+  const linearCmd = program
+    .command('linear')
+    .description('Integracion opcional con Linear: login (API Key), vincular proyecto y ver Backlog')
+    .action(async () => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const tty = isTtyAvailable(rt) && !rt.json;
+      if (tty) {
+        const ui = await loadUi();
+        await ui.runLinearPanel(ctx, 'auto');
+        return;
+      }
+      const res = await fetchLinearBacklogIssues(ctx);
+      emitOutput(
+        rt,
+        res,
+        res.enabled
+          ? res.issues.length
+            ? res.issues.map((i) => `${i.identifier.padEnd(9)} ${i.title}`).join('\n')
+            : 'No hay tareas en Backlog.'
+          : 'Linear no configurado o sin sesion (opcional). Usa "repos linear login" y "repos linear link".'
+      );
+    });
+
+  linearCmd
+    .command('login')
+    .description('Iniciar sesion en Linear con Personal API Key (lin_api_...)')
+    .option('--key <apiKey>', 'Personal API Key de Linear (para uso sin TTY)')
+    .action(async (cmdOpts: { key?: string }) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const tty = isTtyAvailable(rt) && !rt.json;
+      const key = (cmdOpts.key || '').trim();
+      if (!key) {
+        if (!tty) {
+          throw new ReposError('Sin TTY pasa --key <lin_api_...> o define LINEAR_API_KEY.', EXIT_USAGE, 'MISSING_LINEAR_KEY');
+        }
+        const ui = await loadUi();
+        await ui.runLinearPanel(ctx, 'login');
+        return;
+      }
+      const check = await withCliProgress(rt, 'Validando API Key con Linear', () => validateLinearApiKey(key));
+      if (!check.ok || !check.viewer) {
+        throw new ReposError(check.error || 'API Key de Linear invalida.', EXIT_ERROR, 'LINEAR_AUTH_FAILED');
+      }
+      saveLinearAuth(key, check.viewer);
+      emitOutput(
+        rt,
+        { authenticated: true, viewer: check.viewer, maskedKey: maskLinearApiKey(key) },
+        fmt.green(`✓ Sesion de Linear iniciada como ${check.viewer.name} (${check.viewer.email}).`)
+      );
+    });
+
+  linearCmd
+    .command('logout')
+    .alias('logouth')
+    .description('Cerrar sesion local de Linear (borra la Personal API Key guardada)')
+    .action(() => {
+      const rt = getRuntime(program);
+      const removed = clearLinearAuth();
+      emitOutput(
+        rt,
+        { loggedOut: true, removed },
+        removed ? fmt.green('✓ Sesion local de Linear cerrada.') : 'No habia sesion local de Linear guardada.'
+      );
+    });
+
+  linearCmd
+    .command('status')
+    .description('Ver estado de sesion de Linear y proyecto vinculado al workspace')
+    .action(() => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const keyInfo = getLinearApiKey();
+      const rec = readLinearAuth();
+      const linked = ctx.config.linear || null;
+      const data = {
+        authenticated: Boolean(keyInfo),
+        source: keyInfo?.source || null,
+        maskedKey: keyInfo ? maskLinearApiKey(keyInfo.apiKey) : null,
+        viewer: rec?.viewer || null,
+        linkedProject: linked,
+      };
+      const lines = [
+        `Linear sesion: ${keyInfo ? fmt.green(`activa (${rec?.viewer?.name || maskLinearApiKey(keyInfo.apiKey)})`) : fmt.dim('no iniciada (opcional)')}`,
+        `Proyecto vinculado: ${linked ? fmt.cyan(`${linked.teamKey}${linked.projectName ? ` · ${linked.projectName}` : ' · Todo el equipo'}`) : fmt.dim('(ninguno)')}`,
+      ];
+      emitOutput(rt, data, lines.join('\n'));
+    });
+
+  linearCmd
+    .command('link')
+    .description('Vincular un equipo/proyecto de Linear al repo raiz (repos.config.json)')
+    .option('--team <keyOrId>', 'Clave o ID del equipo de Linear (ej. TUS)')
+    .option('--project <nameOrId>', 'Nombre o ID del proyecto de Linear')
+    .option('--unlink', 'Desvincular Linear de este workspace')
+    .action(async (cmdOpts: { team?: string; project?: string; unlink?: boolean }) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const tty = isTtyAvailable(rt) && !rt.json;
+
+      if (cmdOpts.unlink) {
+        const saved = saveLinearProjectToWorkspace(ctx, null);
+        emitOutput(rt, { unlinked: true, file: saved.file }, fmt.green('✓ Linear desvinculado de este workspace.'));
+        return;
+      }
+
+      if (!cmdOpts.team && !cmdOpts.project) {
+        if (!tty) {
+          throw new ReposError('Sin TTY pasa --team <key> [--project <nombre>] o --unlink.', EXIT_USAGE);
+        }
+        const ui = await loadUi();
+        await ui.runLinearPanel(ctx, 'link');
+        return;
+      }
+
+      const keyInfo = getLinearApiKey();
+      if (!keyInfo) {
+        throw new ReposError('Primero inicia sesion con "repos linear login".', EXIT_ERROR, 'LINEAR_NOT_LOGGED_IN');
+      }
+      const list = await withCliProgress(rt, 'Consultando equipos y proyectos de Linear', () =>
+        listLinearTeamsAndProjects(keyInfo.apiKey)
+      );
+      if (!list.ok) throw new ReposError(list.error || 'Error consultando Linear.', EXIT_ERROR);
+
+      const teamQ = String(cmdOpts.team || '').trim().toLowerCase();
+      const team =
+        list.teams.find(
+          (t) => t.id.toLowerCase() === teamQ || t.key.toLowerCase() === teamQ || t.name.toLowerCase() === teamQ
+        ) || (cmdOpts.project ? list.teams.find((t) => t.projects.some((p) => p.id === cmdOpts.project || p.name.toLowerCase() === cmdOpts.project!.toLowerCase())) : undefined);
+      if (!team) {
+        throw new ReposError(`No se encontro el equipo "${cmdOpts.team}" en Linear.`, EXIT_ERROR, 'LINEAR_TEAM_NOT_FOUND');
+      }
+      let proj: { id: string; name: string } | null = null;
+      if (cmdOpts.project) {
+        const pq = cmdOpts.project.trim().toLowerCase();
+        proj = team.projects.find((p) => p.id.toLowerCase() === pq || p.name.toLowerCase() === pq) || null;
+        if (!proj) {
+          throw new ReposError(`No se encontro el proyecto "${cmdOpts.project}" en el equipo ${team.key}.`, EXIT_ERROR, 'LINEAR_PROJECT_NOT_FOUND');
+        }
+      }
+      const cfg = {
+        teamId: team.id,
+        teamKey: team.key,
+        teamName: team.name,
+        projectId: proj?.id || null,
+        projectName: proj?.name || null,
+      };
+      const saved = saveLinearProjectToWorkspace(ctx, cfg);
+      emitOutput(
+        rt,
+        { linked: cfg, file: saved.file },
+        fmt.green(`✓ Vinculado a Linear: ${team.key}${proj ? ` · ${proj.name}` : ' (todo el equipo)'} (${saved.file})`)
+      );
+    });
+
+  linearCmd
+    .command('backlog')
+    .description('Listar tareas en Backlog del proyecto de Linear vinculado')
+    .option('--refresh', 'Ignorar cache y consultar en vivo')
+    .action(async (cmdOpts: { refresh?: boolean }) => {
+      const rt = getRuntime(program);
+      const ctx = getCtx(rt);
+      const res = await withCliProgress(rt, 'Consultando Backlog en Linear', () =>
+        fetchLinearBacklogIssues(ctx, { force: Boolean(cmdOpts.refresh) })
+      );
+      if (!res.enabled) {
+        emitOutput(
+          rt,
+          res,
+          'Linear no esta activo en este workspace (opcional). Usa "repos linear login" y "repos linear link".'
+        );
+        return;
+      }
+      if (res.error && res.issues.length === 0) {
+        throw new ReposError(res.error, EXIT_ERROR, 'LINEAR_BACKLOG_ERROR');
+      }
+      emitOutput(
+        rt,
+        res,
+        res.issues.length
+          ? res.issues.map((i) => `${fmt.cyan(i.identifier.padEnd(9))} ${i.title}${i.priority > 0 ? fmt.dim(` [${i.priorityLabel}]`) : ''}`).join('\n')
+          : 'No hay tareas en Backlog.'
+      );
     });
 
   // ---------- repos upgrade (self-update) ----------

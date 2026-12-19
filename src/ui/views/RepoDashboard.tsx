@@ -28,7 +28,7 @@ export type DashboardExitAction =
   | { type: 'exit' }
   | { type: 'terminal'; repo: string }
   | { type: 'pr-inbox'; repo: string }
-  | { type: 'subview'; view: 'init' | 'config' | 'branch' | 'focus' | 'pr' | 'pr-br' | 'prune-branches' | 'copy' | 'doctor' };
+  | { type: 'subview'; view: 'init' | 'config' | 'linear' | 'branch' | 'focus' | 'pr' | 'pr-br' | 'prune-branches' | 'copy' | 'doctor' };
 
 type TabId = 'view' | 'download' | 'actions';
 type OverlayMode = 'none' | 'mass-sync-confirm' | 'clean-confirm' | 'stale-branches' | 'busy' | 'log';
@@ -84,6 +84,13 @@ export function buildActionCategories(ctx: WorkspaceContext): ActionCategory[] {
       shortLabel: 'Config',
       items: [
         { id: 'config', label: 'Configurar repos y ramas (repos config)', note: 'root + sub-repos por rama' },
+        {
+          id: 'linear',
+          label: 'Linear · vincular proyecto y Backlog',
+          note: ctx.config.linear
+            ? `${ctx.config.linear.teamKey}${ctx.config.linear.projectName ? ` · ${ctx.config.linear.projectName}` : ''}`
+            : 'opcional (API Key + Backlog)',
+        },
         { id: 'init', label: 'Configurar org / repo de unificación', note: 'Enlazar, standalone o init root' },
         { id: 'open', label: 'Abrir workspace con perfil de org', note: `${ctx.config.workspaceFile} (--profile)` },
         { id: 'docs', label: 'Generar guía CLI_CONFIG_GUIDE.md', note: 'repos docs' },
@@ -453,6 +460,10 @@ export const RepoDashboard: React.FC<{
         onExit({ type: 'subview', view: 'config' });
         exit();
         return;
+      case 'linear':
+        onExit({ type: 'subview', view: 'linear' });
+        exit();
+        return;
       case 'init':
         onExit({ type: 'subview', view: 'init' });
         exit();
@@ -621,11 +632,18 @@ export const RepoDashboard: React.FC<{
           if (input === 'q' || input === 'Q') { onExit({ type: 'exit' }); exit(); return; }
           if (input === 's') { setTab('download'); return; }
           if (input === '/') { setViewFiltering(true); return; }
-          if (input === 't' && sel) {
-            if (!sel.downloaded) { setStatus(`${sel.name} no está descargado.`); return; }
-            onExit({ type: 'terminal', repo: sel.name });
-            exit();
-            return;
+          if (input === 't') {
+            if (sel) {
+              if (!sel.downloaded) { setStatus(`${sel.name} no está descargado.`); return; }
+              onExit({ type: 'terminal', repo: sel.name });
+              exit();
+              return;
+            }
+            if (ctx.mode === 'root') {
+              onExit({ type: 'terminal', repo: ctx.rootName });
+              exit();
+              return;
+            }
           }
           if (input === 'p' && sel) {
             if (!sel.downloaded) { setStatus(`${sel.name} no está descargado.`); return; }

@@ -185,10 +185,17 @@ declare module 'vscode' {
     close(tab: Tab | readonly Tab[], preserveFocus?: boolean): Thenable<boolean>;
   }
 
+  export interface Memento {
+    get<T>(key: string): T | undefined;
+    get<T>(key: string, defaultValue: T): T;
+    update(key: string, value: any): Thenable<void>;
+  }
+
   export interface ExtensionContext {
     readonly subscriptions: Disposable[];
     readonly extensionUri: Uri;
     readonly extensionPath: string;
+    readonly globalState: Memento;
   }
 
   export interface WorkspaceConfiguration {

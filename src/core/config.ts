@@ -5,6 +5,7 @@ import { gh, git, IS_WIN } from './exec.ts';
 import {
   CommitType,
   EXIT_ERROR,
+  LinearProjectConfig,
   OrgRootMeta,
   REPO_STACK_OPTIONS,
   RepoPinsConfig,
@@ -178,6 +179,19 @@ export function normalizeConfig(
   const profileIncludeLocalExtensions = raw.profileIncludeLocalExtensions !== false;
   const profileSyncSettings = raw.profileSyncSettings !== false;
 
+  let linear: LinearProjectConfig | null = null;
+  if (raw.linear && typeof raw.linear === 'object' && !Array.isArray(raw.linear)) {
+    const rl = raw.linear as Record<string, unknown>;
+    const teamId = typeof rl.teamId === 'string' ? rl.teamId.trim() : '';
+    const teamKey = typeof rl.teamKey === 'string' ? rl.teamKey.trim() : '';
+    const teamName = typeof rl.teamName === 'string' ? rl.teamName.trim() : teamKey;
+    const projectId = typeof rl.projectId === 'string' && rl.projectId.trim() ? rl.projectId.trim() : null;
+    const projectName = typeof rl.projectName === 'string' && rl.projectName.trim() ? rl.projectName.trim() : null;
+    if (teamId || projectId) {
+      linear = { teamId, teamKey, teamName, projectId, projectName };
+    }
+  }
+
   return {
     org,
     workspaceFile,
@@ -192,6 +206,7 @@ export function normalizeConfig(
       : ['main', 'master'],
     ignoreFiles,
     focusGuard,
+    ...(linear ? { linear } : {}),
     commit: {
       separator: typeof rawCommit.separator === 'string' ? rawCommit.separator : '/',
       types,

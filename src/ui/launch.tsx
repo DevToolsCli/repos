@@ -4,10 +4,11 @@ import { PullConflictContext } from '../core/branch.ts';
 import { CopyOperationMode, ExecuteCopyResult, ResolvedCopyTarget } from '../core/copy.ts';
 import path from 'node:path';
 import { writeDxContext } from '../core/dxContext.ts';
-import { gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
+import { gitOut, isSamePath, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
+import { LinearBacklogIssue } from '../core/linear.ts';
 import { triggerNxAutoInstall } from '../core/nx.ts';
 import { openRepoTerminal } from '../core/repos.ts';
-import { focusSubfolderFor, getCurrentBranch, getRepoPath, loadState } from '../core/state.ts';
+import { focusSubfolderFor, getCurrentBranch, getRepoPath, getVisibleRepos, loadState } from '../core/state.ts';
 import { checkPrerequisites, PrerequisitesReport, runGhInteractiveLogin, saveSetupRecord } from '../core/setup.ts';
 import { WorkspaceContext } from '../core/types.ts';
 import { CompactConfirm } from './components.tsx';
@@ -18,6 +19,7 @@ import { CopyExplorerView } from './views/CopyExplorerView.tsx';
 import { DoctorExit, DoctorView } from './views/DoctorView.tsx';
 import { FocusExplorer, FocusExplorerResult } from './views/FocusExplorer.tsx';
 import { InitWizard } from './views/InitWizard.tsx';
+import { LinearPanelExit, LinearPanelMode, LinearPanelView } from './views/LinearPanelView.tsx';
 import { PrHubView, PrInboxView, PrMetaPrompt, PrReturnedView, PrReviewView } from './views/PrViews.tsx';
 import { DashboardExitAction, RepoDashboard } from './views/RepoDashboard.tsx';
 import { SetupView, SetupWizardExit } from './views/SetupView.tsx';
@@ -150,7 +152,30 @@ export async function runRepoDashboard(ctx: WorkspaceContext): Promise<void> {
   const action = await runInk<DashboardExitAction>((done) => (
     <RepoDashboard ctx={ctx} initialMode="menu" onExit={done} />
   ));
-  if (!action || action.type === 'exit') return;
+  if (!action || action.type === 'exit') {
+    if (ctx.mode === 'root') {
+      const visible = getVisibleRepos(ctx);
+      const hasVisibleSubRepo = [...visible].some((r) => r !== ctx.rootName);
+      if (!hasVisibleSubRepo) {
+        const rootBranch = getCurrentBranch(ctx.rootDir);
+        const rootFocus = rootBranch ? focusSubfolderFor(ctx, ctx.rootName, rootBranch, loadState(ctx)) : null;
+        const targetDir = rootFocus ? path.join(ctx.rootDir, rootFocus) : ctx.rootDir;
+        if (!isSamePath(process.cwd(), targetDir)) {
+          writeDxContext({
+            repoDir: ctx.rootDir,
+            repoName: ctx.rootName,
+            targetDir,
+            branch: rootBranch,
+            source: 'dashboard-root',
+          });
+          if (!writeCdTarget(targetDir)) {
+            openInteractiveShell(targetDir);
+          }
+        }
+      }
+    }
+    return;
+  }
   if (action.type === 'terminal') {
     const baseDir = getRepoPath(ctx, action.repo);
     triggerNxAutoInstall(baseDir);
@@ -180,6 +205,10 @@ export async function runRepoDashboard(ctx: WorkspaceContext): Promise<void> {
     }
     if (action.view === 'config') {
       await runConfigPanel(ctx);
+      return;
+    }
+    if (action.view === 'linear') {
+      await runLinearPanel(ctx, 'auto');
       return;
     }
     if (action.view === 'prune-branches') {
@@ -226,14 +255,34 @@ export async function runFocusExplorer(
   }
 }
 
+export async function runLinearPanel(
+  ctx: WorkspaceContext,
+  initialMode: LinearPanelMode = 'auto'
+): Promise<void> {
+  const res = await runInk<LinearPanelExit>((done) => (
+    <LinearPanelView ctx={ctx} initialMode={initialMode} onExit={done} />
+  ));
+  if (res && res.type === 'create-branch' && ctx.repoDir && ctx.repoName) {
+    await runBranchManager(ctx, ctx.repoDir, ctx.repoName, 'create', res.issue);
+  }
+}
+
 export async function runBranchManager(
   ctx: WorkspaceContext,
   repoDir: string,
   repoName: string,
-  initialAction: 'switch' | 'delete' | 'create' = 'switch'
+  initialAction: 'switch' | 'delete' | 'create' = 'switch',
+  initialIssue?: LinearBacklogIssue
 ): Promise<void> {
   const res = await runInk<BranchManagerExit>((done) => (
-    <BranchManager ctx={ctx} repoDir={repoDir} repoName={repoName} initialAction={initialAction} onDone={done} />
+    <BranchManager
+      ctx={ctx}
+      repoDir={repoDir}
+      repoName={repoName}
+      initialAction={initialAction}
+      initialIssue={initialIssue}
+      onDone={done}
+    />
   ));
   if (!res) return;
   if (res.type === 'focus') {
@@ -276,12 +325,14 @@ export async function promptPrMeta(opts: {
   header: string;
   defaultTitle: string;
   defaultBody?: string;
+  ctx?: WorkspaceContext;
 }): Promise<{ title: string; body: string } | null> {
   const res = await runInk<{ title: string; body: string } | null>((done) => (
     <PrMetaPrompt
       header={opts.header}
       defaultTitle={opts.defaultTitle}
       defaultBody={opts.defaultBody}
+      ctx={opts.ctx}
       onResult={done}
     />
   ));

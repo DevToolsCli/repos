@@ -27,6 +27,20 @@ import {
   submitPendingPrReview,
 } from './gitBridge.ts';
 import { SmartFileAnalysis } from './diffAnalyzer.ts';
+import {
+  clearLinearAuthForExt,
+  ExtensionLinearBacklogPayload,
+  ExtensionLinearIssue,
+  ExtensionLinearProjectConfig,
+  hasLinearApiKey,
+  LINEAR_SETTINGS_API_URL,
+  listLinearTeamsAndProjectsForExt,
+  loadLinearBacklogForWorkspace,
+  readLinearProjectConfigFromPaths,
+  readLinearViewerInfo,
+  saveLinearProjectToRootConfigForExt,
+  validateAndSaveLinearApiKey,
+} from './linearBridge.ts';
 import { buildCircuitSidebarHtml } from './webviews/circuitSidebarHtml.ts';
 import { buildPrBoardAndExplorerHtml } from './webviews/prBoardHtml.ts';
 import { buildPrSidebarHtml } from './webviews/prSidebarHtml.ts';
@@ -287,11 +301,29 @@ export function activate(context: vscode.ExtensionContext): void {
 
   let boardFetchInFlight: Promise<PrBoardPayload> | null = null;
   let lastBoardFetch: { data: PrBoardPayload; at: number; key: string } | null = null;
+  let latestLinearBacklog: ExtensionLinearBacklogPayload = {
+    enabled: false,
+    projectLabel: '',
+    teamKey: '',
+    issues: [],
+  };
+
+  const fetchLinearQuiet = async (force = false): Promise<ExtensionLinearBacklogPayload> => {
+    try {
+      const { dirs, wsFile } = getWorkspacePaths();
+      const searchDirs = [...dirs, ...repos.map((r) => r.dir)];
+      latestLinearBacklog = await loadLinearBacklogForWorkspace(searchDirs, wsFile, { force });
+    } catch {
+      latestLinearBacklog = { enabled: false, projectLabel: '', teamKey: '', issues: [] };
+    }
+    return latestLinearBacklog;
+  };
 
   const pushBoardData = async (opts: { syncRepoFilter?: boolean; force?: boolean } = {}) => {
     refreshReposDiscovery();
     const repoKey = repos.map((r) => r.dir).join('|');
     let raw: PrBoardPayload;
+    const linearPromise = fetchLinearQuiet(Boolean(opts.force));
 
     if (!opts.force && lastBoardFetch && lastBoardFetch.key === repoKey && Date.now() - lastBoardFetch.at < 6000) {
       raw = { ...lastBoardFetch.data, repos };
@@ -310,6 +342,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }
 
+    const linearBacklog = await linearPromise;
     latestBoardCards = raw.cards || [];
     if (raw.rateLimit?.blocked) {
       prStatusBar.text = '$(clock) repos PRs (límite API)';
@@ -319,7 +352,7 @@ export function activate(context: vscode.ExtensionContext): void {
         assignedCount > 0 ? `$(git-pull-request) repos PRs (${assignedCount})` : '$(git-pull-request) repos PRs';
     }
     const ctxMeta = buildActiveContextPayload(Boolean(opts.syncRepoFilter));
-    const payload = { ...raw, ...ctxMeta };
+    const payload = { ...raw, ...ctxMeta, linearBacklog };
     if (prPanel) prPanel.webview.postMessage({ type: 'boardData', payload });
     if (prSidebarView) prSidebarView.webview.postMessage({ type: 'boardData', payload });
     return payload;
@@ -672,6 +705,72 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  const buildLinearConnectPayload = async () => {
+    refreshReposDiscovery();
+    const { dirs, wsFile } = getWorkspacePaths();
+    const searchDirs = [...dirs, ...repos.map((r) => r.dir)];
+    const authenticated = hasLinearApiKey();
+    const { viewer, maskedKey } = readLinearViewerInfo();
+    const linkedProject = readLinearProjectConfigFromPaths(searchDirs, wsFile);
+    let teams: Awaited<ReturnType<typeof listLinearTeamsAndProjectsForExt>>['teams'] = [];
+    let teamsError = '';
+    if (authenticated) {
+      const list = await listLinearTeamsAndProjectsForExt();
+      if (list.ok) teams = list.teams;
+      else teamsError = list.error || '';
+    }
+    return {
+      authenticated,
+      viewer,
+      maskedKey,
+      linkedProject,
+      teams,
+      teamsError,
+      settingsUrl: LINEAR_SETTINGS_API_URL,
+    };
+  };
+
+  const openLinearConnectPanel = async () => {
+    const panel = await ensureSinglePrBoardPanel();
+    await pushBoardData();
+    const payload = await buildLinearConnectPayload();
+    if (prPanel === panel) {
+      panel.webview.postMessage({ type: 'openLinearConnectModal', payload });
+    }
+  };
+
+  const maybePromptConnectLinearOnStartup = async () => {
+    try {
+      refreshReposDiscovery();
+      if (repos.length === 0) return;
+      if (hasLinearApiKey()) return;
+      if (context.globalState?.get<boolean>('repos.linearPromptDismissed', false)) return;
+
+      const { dirs, wsFile } = getWorkspacePaths();
+      const linked = readLinearProjectConfigFromPaths([...dirs, ...repos.map((r) => r.dir)], wsFile);
+      const label = linked
+        ? `${linked.teamKey}${linked.projectName ? ` · ${linked.projectName}` : ''}`
+        : '';
+      const message = label
+        ? `Este workspace tiene Linear vinculado (${label}). ¿Deseas conectar tu cuenta de Linear para ver el Backlog y autocompletar códigos?`
+        : '¿Deseas conectar Linear en Repos DX para ver el Backlog y autocompletar códigos de tareas al crear ramas y PRs?';
+
+      const pick = await vscode.window.showInformationMessage(
+        message,
+        'Conectar Linear',
+        'Más tarde',
+        'No volver a preguntar'
+      );
+      if (pick === 'Conectar Linear') {
+        await openLinearConnectPanel();
+      } else if (pick === 'No volver a preguntar') {
+        await context.globalState?.update('repos.linearPromptDismissed', true);
+      }
+    } catch {
+      /* optional prompt: never interrupt activation */
+    }
+  };
+
   const attachPrPanel = (panel: vscode.WebviewPanel): vscode.WebviewPanel => {
     prPanel = panel;
     panel.title = 'Repos DX · Pull Requests';
@@ -694,7 +793,14 @@ export function activate(context: vscode.ExtensionContext): void {
         const targetRepo = (msg.repoDir ? String(msg.repoDir) : '') || activeRepoDir || repos[0]?.dir || '';
         if (targetRepo) {
           const meta = inspectRepoBranchesForCreate(targetRepo);
-          panel.webview.postMessage({ type: 'openCreatePrModal', meta, repos });
+          const linear = await fetchLinearQuiet(false);
+          panel.webview.postMessage({
+            type: 'openCreatePrModal',
+            meta,
+            repos,
+            linearIssues: linear.enabled ? linear.issues : [],
+            linearProjectLabel: linear.enabled ? linear.projectLabel : '',
+          });
         }
         return;
       }
@@ -720,6 +826,70 @@ export function activate(context: vscode.ExtensionContext): void {
         }
         if (prPanel === panel) {
           panel.webview.postMessage({ type: 'createBranchPrResult', result });
+        }
+        return;
+      }
+      if (msg.type === 'openLinearSettingsUrl') {
+        await vscode.env.openExternal(vscode.Uri.parse(LINEAR_SETTINGS_API_URL));
+        return;
+      }
+      if (msg.type === 'openLinearConnect') {
+        const payload = await buildLinearConnectPayload();
+        if (prPanel === panel) {
+          panel.webview.postMessage({ type: 'openLinearConnectModal', payload });
+        }
+        return;
+      }
+      if (msg.type === 'linearSubmitKey') {
+        const res = await validateAndSaveLinearApiKey(String(msg.apiKey || ''));
+        if (!res.ok) {
+          if (prPanel === panel) {
+            panel.webview.postMessage({ type: 'linearKeyResult', ok: false, error: res.error || 'API Key inválida.' });
+          }
+          return;
+        }
+        const payload = await buildLinearConnectPayload();
+        await pushBoardData({ force: true });
+        if (prPanel === panel) {
+          panel.webview.postMessage({
+            type: 'linearKeyResult',
+            ok: true,
+            payload,
+            message: `Sesión de Linear iniciada como ${res.viewer?.name || 'usuario'}.`,
+          });
+        }
+        return;
+      }
+      if (msg.type === 'linearLinkProject') {
+        const { dirs, wsFile } = getWorkspacePaths();
+        const searchDirs = [...dirs, ...repos.map((r) => r.dir)];
+        const cfg = (msg.project || null) as ExtensionLinearProjectConfig | null;
+        const saved = saveLinearProjectToRootConfigForExt(searchDirs, wsFile, cfg);
+        if (!saved.ok) {
+          if (prPanel === panel) {
+            panel.webview.postMessage({ type: 'linearLinkResult', ok: false, error: saved.error || 'No se pudo guardar.' });
+          }
+          return;
+        }
+        await pushBoardData({ force: true });
+        if (prPanel === panel) {
+          panel.webview.postMessage({
+            type: 'linearLinkResult',
+            ok: true,
+            message: cfg
+              ? `Linear vinculado (${cfg.teamKey}${cfg.projectName ? ` · ${cfg.projectName}` : ''}) y Backlog activado.`
+              : 'Linear desvinculado del workspace.',
+          });
+        }
+        return;
+      }
+      if (msg.type === 'linearLogout') {
+        clearLinearAuthForExt();
+        const payload = await buildLinearConnectPayload();
+        await pushBoardData({ force: true });
+        if (prPanel === panel) {
+          panel.webview.postMessage({ type: 'openLinearConnectModal', payload });
+          panel.webview.postMessage({ type: 'toast', message: '✓ Sesión local de Linear cerrada.' });
         }
         return;
       }
@@ -1037,7 +1207,7 @@ export function activate(context: vscode.ExtensionContext): void {
           }
         } else if (msg.type === 'openBoard') {
           await openPrBoardPanel(undefined, { showBoard: true });
-        } else if (msg.type === 'createNewPr') {
+        } else if (msg.type === 'createNewPr' || msg.type === 'createPrFromLinear') {
           refreshReposDiscovery();
           const target = (msg.repoDir ? String(msg.repoDir) : '') || activeRepoDir || repos[0]?.dir || '';
           if (!target) {
@@ -1047,7 +1217,19 @@ export function activate(context: vscode.ExtensionContext): void {
           const panel = await ensureSinglePrBoardPanel();
           await pushBoardData();
           const meta = inspectRepoBranchesForCreate(target);
-          panel.webview.postMessage({ type: 'openCreatePrModal', meta, repos });
+          const linear = await fetchLinearQuiet(false);
+          const initialIssue =
+            msg.type === 'createPrFromLinear' && msg.issue ? (msg.issue as ExtensionLinearIssue) : undefined;
+          panel.webview.postMessage({
+            type: 'openCreatePrModal',
+            meta,
+            repos,
+            linearIssues: linear.enabled ? linear.issues : [],
+            linearProjectLabel: linear.enabled ? linear.projectLabel : '',
+            initialIssue,
+          });
+        } else if (msg.type === 'openLinearConnect') {
+          await openLinearConnectPanel();
         } else if ((msg.type === 'selectPr' || msg.type === 'openPrDetail') && msg.repoDir && msg.prNumber) {
           await openPrReviewPanel({
             repoDir: String(msg.repoDir),
@@ -1281,6 +1463,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('repos.openPrReview', () => openPrReviewPanel()),
     vscode.commands.registerCommand('repos.refreshCircuit', () => pushCircuitData()),
     vscode.commands.registerCommand('repos.syncSourceControl', () => syncBuiltinGitScm({ notify: true })),
+    vscode.commands.registerCommand('repos.connectLinear', () => openLinearConnectPanel()),
     vscode.commands.registerCommand('repos.openCopyExplorer', () => {
       refreshReposDiscovery();
       const target = activeRepoDir || repos[0]?.dir || process.cwd();
@@ -1376,6 +1559,7 @@ export function activate(context: vscode.ExtensionContext): void {
   updateFocusStatusBar();
   scheduleScmSync(400);
   setTimeout(() => syncBuiltinGitScm(), 2200);
+  setTimeout(() => { void maybePromptConnectLinearOnStartup(); }, 3500);
 }
 
 export function deactivate(): void {

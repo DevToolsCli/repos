@@ -1,6 +1,7 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { writeDxContext } from './dxContext.ts';
 
 export const IS_WIN = process.platform === 'win32';
@@ -143,6 +144,12 @@ export function openInEditor(editor: string, cwd: string, targets: string[], det
     return { status: 0, ok: true, stdout: '', stderr: '' };
   }
   return runCommand(editor, quoted, { cwd, shell: IS_WIN });
+}
+
+export function isSamePath(a: string, b: string): boolean {
+  const ra = path.resolve(a);
+  const rb = path.resolve(b);
+  return IS_WIN ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
 }
 
 export function writeCdTarget(dir: string): boolean {

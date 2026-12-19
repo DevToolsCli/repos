@@ -4,7 +4,7 @@ export const EXIT_USAGE = 2;
 export const EXIT_CONFLICT = 3;
 
 declare const __REPOS_VERSION__: string | undefined;
-export const REPOS_VERSION = typeof __REPOS_VERSION__ === 'string' ? __REPOS_VERSION__ : '2.2.3-dev';
+export const REPOS_VERSION = typeof __REPOS_VERSION__ === 'string' ? __REPOS_VERSION__ : '2.3.0-dev';
 
 export class ReposError extends Error {
   readonly exitCode: number;
@@ -27,6 +27,14 @@ export interface CommitType {
 
 export type FocusGuardMode = 'off' | 'warn' | 'block';
 
+export interface LinearProjectConfig {
+  teamId: string;
+  teamKey: string;
+  teamName: string;
+  projectId?: string | null;
+  projectName?: string | null;
+}
+
 export interface ReposConfig {
   org: string;
   workspaceFile: string;
@@ -42,6 +50,8 @@ export interface ReposConfig {
   protectedBranches: string[];
   ignoreFiles: Record<string, string[]>;
   focusGuard: FocusGuardMode;
+  /** Optional Linear team/project linked to this root workspace (only used when user signs in to Linear). */
+  linear?: LinearProjectConfig | null;
   commit: {
     separator: string;
     types: CommitType[];

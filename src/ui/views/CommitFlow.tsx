@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import {
   applyConflictResolution,
@@ -13,6 +13,12 @@ import {
   pullOriginBeforeCommit,
 } from '../../core/branch.ts';
 import { openInEditor } from '../../core/exec.ts';
+import {
+  applyIssueCodeToText,
+  fetchLinearBacklogIssues,
+  filterBacklogAutocomplete,
+  LinearBacklogIssue,
+} from '../../core/linear.ts';
 import { WorkspaceContext } from '../../core/types.ts';
 import { CompactConfirm, Divider, FooterBar, HeaderBar, InlineInput, ProgressBar, sliceWindow, trunc, useViewport } from '../components.tsx';
 
@@ -165,6 +171,24 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
   const [desc, setDesc] = useState(initDesc);
   const [pendingFinalMsg, setPendingFinalMsg] = useState('');
   const [status, setStatus] = useState('');
+  const [linearIssues, setLinearIssues] = useState<LinearBacklogIssue[]>([]);
+  const [linearCursor, setLinearCursor] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    fetchLinearBacklogIssues(ctx).then((res) => {
+      if (alive && res.enabled && res.issues.length) setLinearIssues(res.issues);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ctx]);
+
+  const linearSuggestions = useMemo(() => {
+    if (step !== 'desc' || !linearIssues.length) return [];
+    return filterBacklogAutocomplete(linearIssues, desc, 4);
+  }, [step, linearIssues, desc]);
+  const safeLinearCursor = Math.min(linearCursor, Math.max(0, linearSuggestions.length - 1));
   const { cols, listRows } = useViewport(6);
 
   const changesInfo = useMemo(
@@ -275,6 +299,25 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
       if (key.escape || (key.ctrl && input === 'c')) {
         onDone('Commit cancelado.');
         exit();
+        return;
+      }
+      if (linearSuggestions.length > 0) {
+        if (key.upArrow) {
+          setLinearCursor((c) => Math.max(0, c - 1));
+          return;
+        }
+        if (key.downArrow) {
+          setLinearCursor((c) => Math.min(linearSuggestions.length - 1, c + 1));
+          return;
+        }
+        if (key.tab || key.rightArrow) {
+          const picked = linearSuggestions[safeLinearCursor];
+          if (picked) {
+            setDesc(applyIssueCodeToText(desc, picked));
+            setStatus(`✓ Código Linear insertado: ${picked.identifier}`);
+            return;
+          }
+        }
       }
     },
     { isActive: step === 'desc' }
@@ -439,7 +482,27 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
           setStep('confirm');
         }}
       />
-      <FooterBar status={status} hint="enter continuar a preview · esc cancelar" />
+      {linearSuggestions.length > 0 ? (
+        <Box flexDirection="column" marginTop={1}>
+          <Text dimColor>Linear Backlog (↑↓ elegir · Tab/→ insertar código):</Text>
+          {linearSuggestions.map((it, idx) => {
+            const sel = idx === safeLinearCursor;
+            return (
+              <Text key={it.id} bold={sel} color={sel ? 'cyan' : undefined} dimColor={!sel} wrap="truncate">
+                {trunc(`${sel ? '❯' : ' '} ${it.identifier.padEnd(9)} ${it.title}`, cols)}
+              </Text>
+            );
+          })}
+        </Box>
+      ) : null}
+      <FooterBar
+        status={status}
+        hint={
+          linearSuggestions.length > 0
+            ? '↑↓/tab código Linear · enter continuar a preview · esc cancelar'
+            : 'enter continuar a preview · esc cancelar'
+        }
+      />
     </Box>
   );
 };

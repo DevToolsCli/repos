@@ -136,6 +136,7 @@ describe('core utilities', () => {
       'docs',
       'ext',
       'init',
+      'linear',
       'open',
       'prune-branches',
       'refresh',
@@ -1232,6 +1233,133 @@ process.exit(0);
     const val = await withCliProgress({ json: true, quiet: false, nonInteractive: false }, 'Test', () => 42);
     expect(val).toBe(42);
   });
+
+  test('optional Linear integration is 100% resilient when unconfigured, persists auth/project, and autocompletes Backlog codes', async () => {
+    const {
+      applyIssueCodeToText,
+      clearLinearAuth,
+      fetchLinearBacklogIssues,
+      filterBacklogAutocomplete,
+      getLinearApiKey,
+      maskLinearApiKey,
+      readLinearAuth,
+      saveLinearAuth,
+      saveLinearProjectToWorkspace,
+      suggestBranchNameForIssue,
+    } = await import('../src/core/linear.ts');
+    const { loadLinearBacklogForWorkspace, readLinearProjectConfigFromPaths } = await import(
+      '../vscode-extension/src/linearBridge.ts'
+    );
+    const { normalizeConfig } = await import('../src/core/config.ts');
+
+    const prevDataDir = process.env.REPOS_DATA_DIR;
+    const prevEnvKey = process.env.LINEAR_API_KEY;
+    const linBase = path.join(tmpBase, 'linear-opt-test');
+    const linDataDir = path.join(linBase, 'data');
+    const wsRoot = path.join(linBase, 'ws-root');
+    const subRepo = path.join(wsRoot, 'frontend-web', 'packages', 'login');
+    fs.mkdirSync(subRepo, { recursive: true });
+    fs.writeFileSync(path.join(wsRoot, 'repos.config.json'), JSON.stringify({ org: 'acme' }, null, 2));
+
+    try {
+      process.env.REPOS_DATA_DIR = linDataDir;
+      delete process.env.LINEAR_API_KEY;
+
+      const ctx = {
+        mode: 'root' as const,
+        rootDir: wsRoot,
+        rootName: 'ws-root',
+        rootIsGitRepo: true,
+        repoDir: path.join(wsRoot, 'frontend-web'),
+        repoName: 'frontend-web',
+        inSubRepo: true,
+        config: normalizeConfig({ org: 'acme' }, 'ws-root'),
+        workspaceFile: path.join(wsRoot, 'ws-root.code-workspace'),
+        stateFile: path.join(linBase, 'state.json'),
+        excludeFile: null,
+        needsRootRepoPrompt: false,
+      };
+
+      // 1. Unauthenticated + unconfigured -> 0 network calls, clean disabled state in both CLI and VS Code extension
+      const cliOff = await fetchLinearBacklogIssues(ctx);
+      expect(cliOff.enabled).toBe(false);
+      expect(cliOff.authenticated).toBe(false);
+      expect(cliOff.configured).toBe(false);
+      expect(cliOff.issues).toEqual([]);
+
+      const extOff = await loadLinearBacklogForWorkspace([subRepo]);
+      expect(extOff.enabled).toBe(false);
+      expect(extOff.issues).toEqual([]);
+
+      // 2. Save auth + link Linear project into root repos.config.json
+      saveLinearAuth('lin_api_test_secret_123456', {
+        id: 'u-1',
+        name: 'Dev Tester',
+        email: 'dev@acme.test',
+      });
+      expect(getLinearApiKey()?.apiKey).toBe('lin_api_test_secret_123456');
+      expect(readLinearAuth()?.viewer?.name).toBe('Dev Tester');
+      expect(maskLinearApiKey('lin_api_test_secret_123456')).toBe('lin_api_te…3456');
+
+      const savedProj = saveLinearProjectToWorkspace(ctx, {
+        teamId: 'team-1',
+        teamKey: 'TUS',
+        teamName: 'Tsurematsu',
+        projectId: 'proj-1',
+        projectName: 'Proyecto FLOTIP',
+      });
+      expect(savedProj.mode).toBe('root-config');
+      const cfgOnDisk = JSON.parse(fs.readFileSync(path.join(wsRoot, 'repos.config.json'), 'utf8'));
+      expect(cfgOnDisk.linear.teamKey).toBe('TUS');
+      expect(cfgOnDisk.linear.projectName).toBe('Proyecto FLOTIP');
+
+      // VS Code extension discovers linear config walking up from deep focused subfolder
+      const extCfg = readLinearProjectConfigFromPaths([subRepo]);
+      expect(extCfg?.teamKey).toBe('TUS');
+      expect(extCfg?.projectId).toBe('proj-1');
+
+      // 3. Task-code autocomplete ranking, branch suggestion & title injection
+      const sampleIssues = [
+        {
+          id: '1',
+          identifier: 'TUS-42',
+          title: 'Migrar componente login',
+          branchName: 'tsure/tus-42-migrar-componente-login',
+          priority: 2,
+          priorityLabel: 'High',
+          url: 'https://linear.app/team/issue/TUS-42',
+          stateName: 'Backlog',
+          labels: [],
+        },
+        {
+          id: '2',
+          identifier: 'TUS-105',
+          title: 'Agregar filtros en dashboard',
+          branchName: '',
+          priority: 3,
+          priorityLabel: 'Medium',
+          url: 'https://linear.app/team/issue/TUS-105',
+          stateName: 'Backlog',
+          labels: [],
+        },
+      ];
+      expect(filterBacklogAutocomplete(sampleIssues, '42')[0].identifier).toBe('TUS-42');
+      expect(filterBacklogAutocomplete(sampleIssues, 'dashboard')[0].identifier).toBe('TUS-105');
+      expect(suggestBranchNameForIssue(sampleIssues[0], 'fix/')).toBe('fix/tus-42-migrar-componente-login');
+      expect(suggestBranchNameForIssue(sampleIssues[1], '')).toBe('feat/tus-105-agregar-filtros-en-dashboard');
+      expect(applyIssueCodeToText('ajusta validacion TUS-', sampleIssues[0])).toBe('ajusta validacion TUS-42');
+      expect(applyIssueCodeToText('ajusta validacion TUS-42', sampleIssues[0])).toBe('ajusta validacion TUS-42');
+
+      // 4. Logout clears local credentials cleanly
+      expect(clearLinearAuth()).toBe(true);
+      expect(getLinearApiKey()).toBeNull();
+    } finally {
+      if (prevDataDir === undefined) delete process.env.REPOS_DATA_DIR;
+      else process.env.REPOS_DATA_DIR = prevDataDir;
+      if (prevEnvKey === undefined) delete process.env.LINEAR_API_KEY;
+      else process.env.LINEAR_API_KEY = prevEnvKey;
+    }
+  });
 });
 
 describe('compiled repos binary (non-TTY integration)', () => {
@@ -1281,6 +1409,13 @@ describe('compiled repos binary (non-TTY integration)', () => {
     // Ensure git status in parent does NOT show sub-service as untracked!
     const status = run('git', ['status', '--porcelain'], wsDir);
     expect(status.stdout).not.toContain('sub-service');
+
+    // Hiding the last visible sub-repo from inside that sub-repo redirects REPOS_CD_FILE back to rootDir
+    runRepos(['show', 'sub-service', '--json'], subDir);
+    const rootCdFile = path.join(tmpBase, 'hide-root-cd.txt');
+    const hideRes = runRepos(['hide', 'sub-service', '--json'], subDir, { REPOS_CD_FILE: rootCdFile });
+    expect(hideRes.status).toBe(0);
+    expect(fs.readFileSync(rootCdFile, 'utf8').trim()).toBe(wsDir);
   });
 
   test('focus, unfocus, drill-down dirs, and versioned .repos.json pins', () => {

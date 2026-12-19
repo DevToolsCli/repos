@@ -2,6 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import { createBranch, deleteBranch, getFocusForBranch, listBranches, switchBranch } from '../../core/branch.ts';
 import { git, gitAsync, writeCdTarget } from '../../core/exec.ts';
+import {
+  applyIssueCodeToText,
+  fetchLinearBacklogIssues,
+  filterBacklogAutocomplete,
+  LinearBacklogIssue,
+  suggestBranchNameForIssue,
+} from '../../core/linear.ts';
 import { BranchPrBadge, fetchOpenPrsByBranchAsync, loadPrCache } from '../../core/prs.ts';
 import { BranchInfo, WorkspaceContext } from '../../core/types.ts';
 import { CompactConfirm, Divider, FooterBar, HeaderBar, InlineInput, sliceWindow, trunc, useViewport } from '../components.tsx';
@@ -15,8 +22,9 @@ export const BranchManager: React.FC<{
   repoDir: string;
   repoName: string;
   initialAction?: 'switch' | 'delete' | 'create';
+  initialIssue?: LinearBacklogIssue;
   onDone: (res: BranchManagerExit) => void;
-}> = ({ ctx, repoDir, repoName, initialAction = 'switch', onDone }) => {
+}> = ({ ctx, repoDir, repoName, initialAction = 'switch', initialIssue, onDone }) => {
   const { exit } = useApp();
   const [action, setAction] = useState<'switch' | 'delete' | 'create'>(initialAction);
   const [branches, setBranches] = useState<BranchInfo[]>(() => listBranches(repoDir));
@@ -50,11 +58,38 @@ export const BranchManager: React.FC<{
     };
   }, [repoDir]);
 
-  // Create branch inline form
-  const [newName, setNewName] = useState('');
-  const [newPrTitle, setNewPrTitle] = useState('');
-  const [newPrBody, setNewPrBody] = useState('');
+  // Create branch inline form (optionally pre-filled from Linear Backlog task)
+  const [newName, setNewName] = useState(() => (initialIssue ? suggestBranchNameForIssue(initialIssue) : ''));
+  const [newPrTitle, setNewPrTitle] = useState(() =>
+    initialIssue ? `${initialIssue.title} ${initialIssue.identifier}`.trim() : ''
+  );
+  const [newPrBody, setNewPrBody] = useState(() =>
+    initialIssue && initialIssue.url ? `Linear: ${initialIssue.identifier} (${initialIssue.url})` : ''
+  );
   const [createField, setCreateField] = useState<'name' | 'title' | 'body'>('name');
+
+  // Optional Linear Backlog autocomplete (0 calls when unconfigured/logged out)
+  const [linearIssues, setLinearIssues] = useState<LinearBacklogIssue[]>([]);
+  const [linearCursor, setLinearCursor] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    fetchLinearBacklogIssues(ctx).then((res) => {
+      if (!alive || !res.enabled || !res.issues.length) return;
+      setLinearIssues(res.issues);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ctx]);
+
+  const linearSuggestions = useMemo(() => {
+    if (action !== 'create' || !linearIssues.length || createField === 'body') return [];
+    const q = createField === 'name' ? newName : newPrTitle;
+    return filterBacklogAutocomplete(linearIssues, q, 4);
+  }, [action, linearIssues, createField, newName, newPrTitle]);
+
+  const safeLinearCursor = Math.min(linearCursor, Math.max(0, linearSuggestions.length - 1));
 
   const { cols, listRows } = useViewport(6);
 
@@ -152,14 +187,47 @@ export const BranchManager: React.FC<{
     { isActive: !pendingDelete && action !== 'create' }
   );
 
-  // Create form navigation
+  // Create form navigation + optional Linear task-code autocomplete (↑↓ + →)
   useInput(
     (input, key) => {
       if (action !== 'create') return;
       if (key.escape || (key.ctrl && input === 'c')) {
+        if (initialIssue) {
+          onDone({ type: 'done' });
+          exit();
+          return;
+        }
         setAction('switch');
         setStatus('');
         return;
+      }
+      if (linearSuggestions.length > 0 && createField !== 'body') {
+        if (key.upArrow) {
+          setLinearCursor((c) => Math.max(0, c - 1));
+          return;
+        }
+        if (key.downArrow) {
+          setLinearCursor((c) => Math.min(linearSuggestions.length - 1, c + 1));
+          return;
+        }
+        if (key.rightArrow) {
+          const picked = linearSuggestions[safeLinearCursor];
+          if (picked) {
+            if (createField === 'name') {
+              setNewName(suggestBranchNameForIssue(picked, newName));
+              if (!newPrTitle.trim()) {
+                setNewPrTitle(`${picked.title} ${picked.identifier}`.trim());
+              }
+              if (!newPrBody.trim() && picked.url) {
+                setNewPrBody(`Linear: ${picked.identifier} (${picked.url})`);
+              }
+            } else {
+              setNewPrTitle(applyIssueCodeToText(newPrTitle, picked));
+            }
+            setStatus(`✓ Autocompletado Linear: ${picked.identifier}`);
+            return;
+          }
+        }
       }
       if (key.tab) {
         setCreateField((f) => (f === 'name' ? 'title' : f === 'title' ? 'body' : 'name'));
@@ -221,8 +289,28 @@ export const BranchManager: React.FC<{
           onChange={setNewPrBody}
           onSubmit={submitCreate}
         />
+        {linearSuggestions.length > 0 ? (
+          <Box flexDirection="column" marginTop={1}>
+            <Text dimColor>Linear Backlog (↑↓ elegir · → autocompletar código):</Text>
+            {linearSuggestions.map((it, idx) => {
+              const sel = idx === safeLinearCursor;
+              return (
+                <Text key={it.id} bold={sel} color={sel ? 'cyan' : undefined} dimColor={!sel} wrap="truncate">
+                  {trunc(`${sel ? '❯' : ' '} ${it.identifier.padEnd(9)} ${it.title}`, cols)}
+                </Text>
+              );
+            })}
+          </Box>
+        ) : null}
         <Divider />
-        <FooterBar status={status} hint="tab campo · enter siguiente/crear · esc volver" />
+        <FooterBar
+          status={status}
+          hint={
+            linearSuggestions.length > 0
+              ? 'tab campo · ↑↓/→ autocompletar Linear · enter siguiente/crear · esc volver'
+              : 'tab campo · enter siguiente/crear · esc volver'
+          }
+        />
       </Box>
     );
   }

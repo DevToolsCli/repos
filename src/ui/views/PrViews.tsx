@@ -1,7 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import { runAutoReviewCommitStep } from '../../core/branch.ts';
 import { gitOut } from '../../core/exec.ts';
+import {
+  applyIssueCodeToText,
+  fetchLinearBacklogIssues,
+  filterBacklogAutocomplete,
+  LinearBacklogIssue,
+} from '../../core/linear.ts';
 import {
   createPr,
   editPr,
@@ -27,18 +33,57 @@ export const PrMetaPrompt: React.FC<{
   header: string;
   defaultTitle: string;
   defaultBody?: string;
+  ctx?: WorkspaceContext;
   onResult: (result: { title: string; body: string } | null) => void;
-}> = ({ header, defaultTitle, defaultBody = '', onResult }) => {
+}> = ({ header, defaultTitle, defaultBody = '', ctx, onResult }) => {
   const { exit } = useApp();
+  const { cols } = useViewport(6);
   const [field, setField] = useState<'title' | 'body'>('title');
   const [title, setTitle] = useState(defaultTitle);
   const [body, setBody] = useState(defaultBody);
+  const [linearIssues, setLinearIssues] = useState<LinearBacklogIssue[]>([]);
+  const [linearCursor, setLinearCursor] = useState(0);
+
+  useEffect(() => {
+    if (!ctx) return;
+    let alive = true;
+    fetchLinearBacklogIssues(ctx).then((res) => {
+      if (alive && res.enabled && res.issues.length) setLinearIssues(res.issues);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ctx]);
+
+  const suggestions = useMemo(() => {
+    if (field !== 'title' || !linearIssues.length) return [];
+    return filterBacklogAutocomplete(linearIssues, title, 4);
+  }, [field, linearIssues, title]);
+  const safeLinearCursor = Math.min(linearCursor, Math.max(0, suggestions.length - 1));
 
   useInput((input, key) => {
     if (key.escape || (key.ctrl && input === 'c')) {
       onResult(null);
       exit();
       return;
+    }
+    if (suggestions.length > 0 && field === 'title') {
+      if (key.upArrow) {
+        setLinearCursor((c) => Math.max(0, c - 1));
+        return;
+      }
+      if (key.downArrow) {
+        setLinearCursor((c) => Math.min(suggestions.length - 1, c + 1));
+        return;
+      }
+      if (key.rightArrow) {
+        const picked = suggestions[safeLinearCursor];
+        if (picked) {
+          setTitle(applyIssueCodeToText(title, picked));
+          if (!body.trim() && picked.url) setBody(`Linear: ${picked.identifier} (${picked.url})`);
+          return;
+        }
+      }
     }
     if (key.tab) {
       setField((f) => (f === 'title' ? 'body' : 'title'));
@@ -67,8 +112,27 @@ export const PrMetaPrompt: React.FC<{
           exit();
         }}
       />
+      {suggestions.length > 0 ? (
+        <Box flexDirection="column" marginTop={1}>
+          <Text dimColor>Linear Backlog (↑↓ elegir · → insertar código):</Text>
+          {suggestions.map((it, idx) => {
+            const sel = idx === safeLinearCursor;
+            return (
+              <Text key={it.id} bold={sel} color={sel ? 'cyan' : undefined} dimColor={!sel} wrap="truncate">
+                {trunc(`${sel ? '❯' : ' '} ${it.identifier.padEnd(9)} ${it.title}`, cols)}
+              </Text>
+            );
+          })}
+        </Box>
+      ) : null}
       <Divider />
-      <FooterBar hint="tab cambiar campo · enter siguiente/confirmar · esc cancelar" />
+      <FooterBar
+        hint={
+          suggestions.length > 0
+            ? 'tab campo · ↑↓/→ código Linear · enter siguiente/confirmar · esc cancelar'
+            : 'tab cambiar campo · enter siguiente/confirmar · esc cancelar'
+        }
+      />
     </Box>
   );
 };

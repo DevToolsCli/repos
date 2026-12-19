@@ -793,6 +793,68 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     }
     .dx-adv[open] summary { margin-bottom: 6px; color: var(--vscode-foreground); }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .lin-ac-box {
+      background: var(--vscode-editor-background);
+      border: 1px solid rgba(94, 106, 210, 0.45);
+      border-radius: 4px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .lin-ac-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--vscode-descriptionForeground);
+    }
+    .lin-ac-badge {
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 3px;
+      background: rgba(94, 106, 210, 0.22);
+      border: 1px solid rgba(94, 106, 210, 0.55);
+      color: #9ba4ff;
+    }
+    .lin-ac-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 118px;
+      overflow-y: auto;
+    }
+    .lin-ac-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 3px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      font-size: 11.5px;
+    }
+    .lin-ac-item:hover, .lin-ac-item.is-selected {
+      background: var(--vscode-list-hoverBackground);
+      border-color: rgba(94, 106, 210, 0.55);
+    }
+    .lin-ac-code {
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-weight: 700;
+      font-size: 11px;
+      color: #8b95ff;
+      flex-shrink: 0;
+    }
+    .lin-ac-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      color: var(--vscode-foreground);
+    }
 
     /* ---------- DEDICATED GITHUB RATE LIMIT VIEW ---------- */
     .rl-stage {
@@ -1020,6 +1082,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     <div class="empty-stage">Cargando Tablero de Pull Requests...</div>
   </div>
   <div id="create-pr-modal-host"></div>
+  <div id="linear-modal-host"></div>
   <div id="cat-progress-host"></div>
   <div id="toast" class="toast" style="display:none;"></div>
 
@@ -1050,6 +1113,21 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     let prActionBusy = null; // { status: 'running' | 'done', action, prNumber, repoName, message?, startedAt }
     let catTickTimer = null;
     let catHideTimer = null;
+    let linearModal = {
+      open: false,
+      submitting: false,
+      authenticated: false,
+      viewer: null,
+      maskedKey: null,
+      linkedProject: null,
+      teams: [],
+      teamsError: '',
+      settingsUrl: 'https://linear.app/settings/account/security',
+      apiKeyInput: '',
+      selectedTeamId: '',
+      selectedProjectId: '',
+      error: '',
+    };
     let createPrModal = {
       open: false,
       submitting: false,
@@ -1062,6 +1140,10 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       prBody: '',
       commitMessage: '',
       error: '',
+      linearIssues: [],
+      linearProjectLabel: '',
+      linearQuery: '',
+      selectedLinearId: '',
     };
 
     const KW = new Set([
@@ -2152,6 +2234,109 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       scrollLineIntoView(cursorLine);
     }
 
+    function buildBranchFromLinearIssue(issue, currentInput) {
+      const m = String(currentInput || '').trim().match(/^([a-z0-9_-]+\\/)/i);
+      const prefix = m ? m[1] : 'feat/';
+      if (issue.branchName && issue.branchName.trim()) {
+        const raw = issue.branchName.trim();
+        if (m) {
+          const tail = raw.includes('/') ? raw.split('/').slice(1).join('-') : raw;
+          return prefix + tail;
+        }
+        return raw;
+      }
+      const slug = String(issue.title || '')
+        .normalize('NFD')
+        .replace(/[\\u0300-\\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 42);
+      return prefix + String(issue.identifier || '').toLowerCase() + (slug ? '-' + slug : '');
+    }
+
+    function injectLinearCodeInTitle(currentTitle, issue) {
+      const trimmed = String(currentTitle || '').trim();
+      const id = String(issue.identifier || '');
+      if (!trimmed) return (issue.title + ' ' + id).trim();
+      const upper = trimmed.toUpperCase();
+      if (upper.includes(id.toUpperCase())) return trimmed;
+      return trimmed + ' ' + id;
+    }
+
+    function filterModalLinearIssues(issues, rawQuery) {
+      if (!Array.isArray(issues) || issues.length === 0) return [];
+      const q = String(rawQuery || '').trim().toLowerCase();
+      if (!q) return issues.slice(0, 6);
+      const lastTok = q.split(/[\\s/]+/).pop() || q;
+      const scored = [];
+      for (const it of issues) {
+        const idL = String(it.identifier || '').toLowerCase();
+        const numP = idL.split('-').pop() || '';
+        const tL = String(it.title || '').toLowerCase();
+        const bL = String(it.branchName || '').toLowerCase();
+        let sc = 0;
+        if (idL === q || idL === lastTok) sc = 100;
+        else if (idL.startsWith(lastTok) || idL.startsWith(q)) sc = 90;
+        else if (numP && (numP === lastTok || numP.startsWith(lastTok))) sc = 80;
+        else if (idL.includes(lastTok)) sc = 70;
+        else if (tL.includes(q)) sc = 60;
+        else if (tL.includes(lastTok) || bL.includes(lastTok)) sc = 45;
+        if (sc > 0) scored.push({ it, sc });
+      }
+      scored.sort((a, b) => b.sc - a.sc || a.it.identifier.localeCompare(b.it.identifier));
+      return scored.slice(0, 6).map((x) => x.it);
+    }
+
+    function applyLinearIssueToModal(issue) {
+      if (!issue) return;
+      createPrModal.selectedLinearId = issue.identifier;
+      createPrModal.branch = buildBranchFromLinearIssue(issue, createPrModal.branch);
+      createPrModal.prTitle = injectLinearCodeInTitle(createPrModal.prTitle, issue);
+      if (!createPrModal.prBody.trim() && issue.url) {
+        createPrModal.prBody = 'Linear: ' + issue.identifier + ' (' + issue.url + ')';
+      }
+      const brInp = document.getElementById('cpm-branch');
+      if (brInp) brInp.value = createPrModal.branch;
+      const tiInp = document.getElementById('cpm-title');
+      if (tiInp) tiInp.value = createPrModal.prTitle;
+      const bdInp = document.getElementById('cpm-body');
+      if (bdInp) bdInp.value = createPrModal.prBody;
+      updateCreatePrDynamicPreview();
+      updateModalLinearSuggestions(createPrModal.linearQuery);
+    }
+
+    function updateModalLinearSuggestions(queryOverride) {
+      const listEl = document.getElementById('cpm-lin-list');
+      const badgeEl = document.getElementById('cpm-lin-badge');
+      if (badgeEl) {
+        badgeEl.textContent = createPrModal.selectedLinearId
+          ? '✓ ' + createPrModal.selectedLinearId
+          : (createPrModal.linearProjectLabel || 'Linear Backlog');
+      }
+      if (!listEl) return;
+      const q = queryOverride !== undefined ? queryOverride : createPrModal.linearQuery;
+      const matches = filterModalLinearIssues(createPrModal.linearIssues, q);
+      if (matches.length === 0) {
+        listEl.innerHTML = '<div class="muted" style="font-size:11px;padding:3px 4px;">Sin coincidencias en Backlog.</div>';
+        return;
+      }
+      listEl.innerHTML = matches.map((it) => {
+        const isSel = createPrModal.selectedLinearId === it.identifier;
+        return '<div class="lin-ac-item ' + (isSel ? 'is-selected' : '') + '" data-cpm-lin-id="' + esc(it.id) + '" title="Clic para autocompletar rama y título con ' + esc(it.identifier) + '">' +
+          '<span class="lin-ac-code">' + esc(it.identifier) + '</span>' +
+          '<span class="lin-ac-title">' + esc(it.title) + '</span>' +
+        '</div>';
+      }).join('');
+      listEl.querySelectorAll('[data-cpm-lin-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const id = el.getAttribute('data-cpm-lin-id');
+          const picked = (createPrModal.linearIssues || []).find((x) => x.id === id);
+          if (picked) applyLinearIssueToModal(picked);
+        });
+      });
+    }
+
     function validateNewBranchName(name, meta) {
       const b = String(name || '').trim();
       if (!b) return { valid: false, reason: '' };
@@ -2271,6 +2456,17 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
           ? '<div class="dx-hint-warn">ℹ Hay ' + meta.dirtyCount + ' cambio(s) sin stage en este repo; se conservarán en tu árbol de trabajo al cambiar a la nueva rama.</div>'
           : '';
 
+      const linearBoxHtml = Array.isArray(m.linearIssues) && m.linearIssues.length > 0
+        ? '<div class="lin-ac-box">' +
+            '<div class="lin-ac-head">' +
+              '<span>Autocompletar tarea Linear (Backlog · Tab o clic)</span>' +
+              '<span class="lin-ac-badge" id="cpm-lin-badge">' + esc(m.selectedLinearId ? '✓ ' + m.selectedLinearId : (m.linearProjectLabel || 'Linear')) + '</span>' +
+            '</div>' +
+            '<input class="input" id="cpm-lin-search" placeholder="Buscar por código (ej. TUS-42) o título en Backlog..." value="' + esc(m.linearQuery) + '"' + (m.submitting ? ' disabled' : '') + ' />' +
+            '<div class="lin-ac-list" id="cpm-lin-list"></div>' +
+          '</div>'
+        : '';
+
       const submitErrHtml = m.error
         ? '<div class="broken-callout"><strong>✖ No se pudo crear la rama / PR:</strong> ' + esc(m.error) + '</div>'
         : '';
@@ -2302,6 +2498,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
                 '</div>' +
               '</div>' +
               stageBannerHtml +
+              linearBoxHtml +
               '<div class="dx-field">' +
                 '<label class="dx-label" for="cpm-branch"><span>Nombre de la nueva rama *</span><span class="muted" style="font-weight:400;">Ligada al PR</span></label>' +
                 '<div class="dx-prefix-row">' + prefixChipsHtml + '</div>' +
@@ -2362,8 +2559,19 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       document.getElementById('cpm-branch')?.addEventListener('input', (e) => {
         createPrModal.branch = e.target.value;
         updateCreatePrDynamicPreview();
+        if (createPrModal.linearIssues.length > 0 && !createPrModal.linearQuery) {
+          updateModalLinearSuggestions(createPrModal.branch);
+        }
       });
       document.getElementById('cpm-branch')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab' && createPrModal.linearIssues.length > 0) {
+          const matches = filterModalLinearIssues(createPrModal.linearIssues, createPrModal.linearQuery || createPrModal.branch);
+          if (matches.length > 0 && !createPrModal.selectedLinearId) {
+            e.preventDefault();
+            applyLinearIssueToModal(matches[0]);
+            return;
+          }
+        }
         if (e.key === 'Enter') {
           e.preventDefault();
           submitCreateBranchPrModal();
@@ -2371,7 +2579,36 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       });
       document.getElementById('cpm-title')?.addEventListener('input', (e) => {
         createPrModal.prTitle = e.target.value;
+        if (createPrModal.linearIssues.length > 0 && !createPrModal.linearQuery) {
+          updateModalLinearSuggestions(createPrModal.prTitle);
+        }
       });
+      document.getElementById('cpm-title')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab' && createPrModal.linearIssues.length > 0) {
+          const matches = filterModalLinearIssues(createPrModal.linearIssues, createPrModal.linearQuery || createPrModal.prTitle);
+          if (matches.length > 0 && !createPrModal.selectedLinearId) {
+            e.preventDefault();
+            applyLinearIssueToModal(matches[0]);
+          }
+        }
+      });
+      document.getElementById('cpm-lin-search')?.addEventListener('input', (e) => {
+        createPrModal.linearQuery = e.target.value;
+        updateModalLinearSuggestions(createPrModal.linearQuery);
+      });
+      document.getElementById('cpm-lin-search')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          const matches = filterModalLinearIssues(createPrModal.linearIssues, createPrModal.linearQuery);
+          if (matches.length > 0) {
+            e.preventDefault();
+            applyLinearIssueToModal(matches[0]);
+            document.getElementById('cpm-branch')?.focus();
+          }
+        }
+      });
+      if (createPrModal.linearIssues.length > 0) {
+        updateModalLinearSuggestions(createPrModal.linearQuery);
+      }
       document.getElementById('cpm-body')?.addEventListener('input', (e) => {
         createPrModal.prBody = e.target.value;
       });
@@ -2400,7 +2637,190 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       }
     }
 
+    function renderLinearConnectModal() {
+      const host = document.getElementById('linear-modal-host');
+      if (!host) return;
+      const lm = linearModal;
+      if (!lm.open) {
+        host.innerHTML = '';
+        return;
+      }
+
+      const selTeam = (lm.teams || []).find((t) => t.id === lm.selectedTeamId) || (lm.teams && lm.teams[0]) || null;
+      if (selTeam && !lm.selectedTeamId) lm.selectedTeamId = selTeam.id;
+
+      const teamOpts = (lm.teams || []).map((t) =>
+        '<option value="' + esc(t.id) + '"' + (selTeam && t.id === selTeam.id ? ' selected' : '') + '>' +
+          esc(t.key + ' · ' + t.name + ' (' + (t.projects ? t.projects.length : 0) + ' proyectos)') +
+        '</option>'
+      ).join('');
+
+      const projOpts =
+        '<option value=""' + (!lm.selectedProjectId ? ' selected' : '') + '>(Todo el Backlog del equipo' + (selTeam ? ' ' + esc(selTeam.key) : '') + ')</option>' +
+        ((selTeam && selTeam.projects) ? selTeam.projects : []).map((p) =>
+          '<option value="' + esc(p.id) + '"' + (p.id === lm.selectedProjectId ? ' selected' : '') + '>' +
+            esc(p.name) +
+          '</option>'
+        ).join('');
+
+      const errHtml = lm.error || lm.teamsError
+        ? '<div class="broken-callout"><strong>⚠ Linear:</strong> ' + esc(lm.error || lm.teamsError) + '</div>'
+        : '';
+
+      const step1Html =
+        '<div class="lin-ac-box" style="padding:10px 12px;gap:7px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+            '<strong style="font-size:12px;">Paso 1 · Crea tu Personal API Key en Linear</strong>' +
+            '<button type="button" class="btn btn-xs btn-primary" id="lm-open-url">↗ Abrir Personal API keys</button>' +
+          '</div>' +
+          '<ol style="margin:0;padding-left:18px;font-size:11.5px;line-height:1.55;color:var(--vscode-descriptionForeground);">' +
+            '<li>Ve a <strong>Open Preferences</strong> → <strong>Security &amp; Access</strong> → <strong>Personal API keys</strong>.</li>' +
+            '<li>Haz clic en <strong>New API key</strong>.</li>' +
+            '<li><strong>Nombre (Label):</strong> pon algo identificable, ej. <code>repos-cli</code>.</li>' +
+            '<li><strong>Permissions:</strong> selecciona <code>Full access</code>.</li>' +
+            '<li><strong>Team access:</strong> selecciona <code>All teams</code> y crea la clave.</li>' +
+          '</ol>' +
+        '</div>';
+
+      const step2Html = lm.authenticated
+        ? '<div class="dx-step" style="border-color:rgba(63,185,80,0.5);background:rgba(63,185,80,0.08);padding:9px 11px;">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+              '<span style="font-size:12px;font-weight:600;color:#3fb950;">✓ Sesión de Linear conectada' + (lm.viewer && lm.viewer.name ? ' · ' + esc(lm.viewer.name) : '') + '</span>' +
+              '<button type="button" class="btn btn-xs" id="lm-logout"' + (lm.submitting ? ' disabled' : '') + '>Cerrar sesión / cambiar clave</button>' +
+            '</div>' +
+            '<div class="muted mono" style="font-size:10.5px;">' + esc((lm.viewer && lm.viewer.email) || lm.maskedKey || 'API Key guardada localmente') + '</div>' +
+          '</div>'
+        : '<div class="dx-field">' +
+            '<label class="dx-label" for="lm-key"><span>Paso 2 · Pega tu Personal API Key</span><span class="muted" style="font-weight:400;">Se guarda solo en tu equipo (nunca en Git)</span></label>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<input type="password" class="input mono" id="lm-key" style="flex:1;" placeholder="lin_api_..." value="' + esc(lm.apiKeyInput) + '"' + (lm.submitting ? ' disabled' : '') + ' />' +
+              '<button type="button" class="btn btn-primary" id="lm-submit-key"' + (lm.submitting ? ' disabled' : '') + '>' + (lm.submitting ? '⏳ Validando...' : '✓ Conectar') + '</button>' +
+            '</div>' +
+          '</div>';
+
+      const step3Html = lm.authenticated
+        ? '<div class="dx-field" style="border-top:1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));padding-top:10px;gap:8px;">' +
+            '<div class="dx-label"><span>Paso 3 · Vincular proyecto de Linear al workspace raíz</span><span class="muted" style="font-weight:400;">Se guarda en repos.config.json</span></div>' +
+            (lm.teams && lm.teams.length > 0
+              ? '<div class="dx-field-row">' +
+                  '<div class="dx-field">' +
+                    '<label class="dx-label" for="lm-team">Equipo</label>' +
+                    '<select class="select" id="lm-team"' + (lm.submitting ? ' disabled' : '') + '>' + teamOpts + '</select>' +
+                  '</div>' +
+                  '<div class="dx-field">' +
+                    '<label class="dx-label" for="lm-project">Proyecto</label>' +
+                    '<select class="select" id="lm-project"' + (lm.submitting ? ' disabled' : '') + '>' + projOpts + '</select>' +
+                  '</div>' +
+                '</div>' +
+                '<div style="display:flex;justify-content:flex-end;gap:6px;">' +
+                  (lm.linkedProject ? '<button type="button" class="btn btn-warn" id="lm-unlink"' + (lm.submitting ? ' disabled' : '') + '>Desvincular</button>' : '') +
+                  '<button type="button" class="btn btn-primary" id="lm-save-project"' + (lm.submitting ? ' disabled' : '') + '>' + (lm.submitting ? '⏳ Guardando...' : '✓ Vincular proyecto y activar Backlog') + '</button>' +
+                '</div>'
+              : '<div class="muted" style="font-size:11.5px;">No se encontraron equipos accesibles en esta cuenta de Linear.</div>') +
+          '</div>'
+        : '';
+
+      host.innerHTML =
+        '<div class="dx-modal-backdrop" id="lm-backdrop">' +
+          '<div class="dx-modal" role="dialog" aria-modal="true" aria-label="Conectar Linear en Repos DX">' +
+            '<div class="dx-modal-head">' +
+              '<div style="display:flex;align-items:center;gap:8px;">' +
+                '<span class="lin-ac-badge">LINEAR</span>' +
+                '<span class="title">Conectar Linear · Backlog y autocompletado</span>' +
+              '</div>' +
+              '<button type="button" class="btn btn-xs" id="lm-close" title="Cerrar (Esc)"' + (lm.submitting ? ' disabled' : '') + '>×</button>' +
+            '</div>' +
+            '<div class="dx-modal-body">' +
+              '<div class="muted" style="font-size:11.5px;line-height:1.45;">Integración 100% opcional: consulta solo tus tareas en <strong>Backlog</strong> para mostrarlas en la barra lateral de Pull Requests y autocompletar códigos (ej. <code>TUS-42</code>) al crear ramas y PRs.</div>' +
+              (!lm.authenticated ? step1Html : '') +
+              step2Html +
+              step3Html +
+              errHtml +
+            '</div>' +
+            '<div class="dx-modal-foot">' +
+              '<span class="muted" style="font-size:11px;">También disponible en terminal con <code>repos linear</code></span>' +
+              '<button type="button" class="btn" id="lm-cancel"' + (lm.submitting ? ' disabled' : '') + '>Cerrar</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      const closeLm = () => {
+        if (linearModal.submitting) return;
+        linearModal.open = false;
+        linearModal.error = '';
+        renderLinearConnectModal();
+      };
+      document.getElementById('lm-backdrop')?.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.id === 'lm-backdrop') closeLm();
+      });
+      document.getElementById('lm-close')?.addEventListener('click', closeLm);
+      document.getElementById('lm-cancel')?.addEventListener('click', closeLm);
+      document.getElementById('lm-open-url')?.addEventListener('click', () => {
+        vscode.postMessage({ type: 'openLinearSettingsUrl' });
+      });
+      document.getElementById('lm-key')?.addEventListener('input', (e) => {
+        linearModal.apiKeyInput = e.target.value;
+      });
+      const submitKey = () => {
+        const k = linearModal.apiKeyInput.trim();
+        if (!k || linearModal.submitting) return;
+        linearModal.submitting = true;
+        linearModal.error = '';
+        renderLinearConnectModal();
+        vscode.postMessage({ type: 'linearSubmitKey', apiKey: k });
+      };
+      document.getElementById('lm-submit-key')?.addEventListener('click', submitKey);
+      document.getElementById('lm-key')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submitKey(); }
+      });
+      document.getElementById('lm-logout')?.addEventListener('click', () => {
+        linearModal.submitting = true;
+        renderLinearConnectModal();
+        vscode.postMessage({ type: 'linearLogout' });
+      });
+      document.getElementById('lm-team')?.addEventListener('change', (e) => {
+        linearModal.selectedTeamId = e.target.value;
+        linearModal.selectedProjectId = '';
+        renderLinearConnectModal();
+      });
+      document.getElementById('lm-project')?.addEventListener('change', (e) => {
+        linearModal.selectedProjectId = e.target.value;
+      });
+      document.getElementById('lm-save-project')?.addEventListener('click', () => {
+        if (!selTeam || linearModal.submitting) return;
+        const proj = (selTeam.projects || []).find((p) => p.id === linearModal.selectedProjectId) || null;
+        linearModal.submitting = true;
+        linearModal.error = '';
+        renderLinearConnectModal();
+        vscode.postMessage({
+          type: 'linearLinkProject',
+          project: {
+            teamId: selTeam.id,
+            teamKey: selTeam.key,
+            teamName: selTeam.name,
+            projectId: proj ? proj.id : null,
+            projectName: proj ? proj.name : null,
+          },
+        });
+      });
+      document.getElementById('lm-unlink')?.addEventListener('click', () => {
+        if (linearModal.submitting) return;
+        linearModal.submitting = true;
+        renderLinearConnectModal();
+        vscode.postMessage({ type: 'linearLinkProject', project: null });
+      });
+    }
+
     window.addEventListener('keydown', (e) => {
+      if (linearModal.open) {
+        if (e.key === 'Escape' && !linearModal.submitting) {
+          e.preventDefault();
+          linearModal.open = false;
+          linearModal.error = '';
+          renderLinearConnectModal();
+        }
+        return;
+      }
       if (createPrModal.open) {
         if (e.key === 'Escape' && !createPrModal.submitting) {
           e.preventDefault();
@@ -2620,6 +3040,11 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         }
       } else if (msg.type === 'openCreatePrModal') {
         const meta = msg.meta || null;
+        const initIssue = msg.initialIssue || null;
+        const linIssues = Array.isArray(msg.linearIssues)
+          ? msg.linearIssues
+          : (boardState && boardState.linearBacklog && boardState.linearBacklog.enabled ? boardState.linearBacklog.issues : []);
+        const linLabel = msg.linearProjectLabel || (boardState && boardState.linearBacklog ? boardState.linearBacklog.projectLabel : '');
         createPrModal = {
           open: true,
           submitting: false,
@@ -2627,11 +3052,15 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
           meta,
           repoDir: (meta && meta.repoDir) || activeRepoDir || '',
           baseBranch: (meta && (meta.currentBranch || (meta.branches && meta.branches[0]))) || 'main',
-          branch: '',
-          prTitle: '',
-          prBody: '',
+          branch: initIssue ? buildBranchFromLinearIssue(initIssue, '') : '',
+          prTitle: initIssue ? injectLinearCodeInTitle('', initIssue) : '',
+          prBody: initIssue && initIssue.url ? 'Linear: ' + initIssue.identifier + ' (' + initIssue.url + ')' : '',
           commitMessage: '',
           error: '',
+          linearIssues: linIssues || [],
+          linearProjectLabel: linLabel || '',
+          linearQuery: '',
+          selectedLinearId: initIssue ? initIssue.identifier : '',
         };
         renderCreatePrModal(true);
       } else if (msg.type === 'createPrRepoMeta') {
@@ -2654,6 +3083,58 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         } else {
           createPrModal.error = res.message || 'No se pudo crear la rama y el PR.';
           renderCreatePrModal(false);
+        }
+      } else if (msg.type === 'openLinearConnectModal') {
+        const p = msg.payload || {};
+        linearModal = {
+          open: true,
+          submitting: false,
+          authenticated: Boolean(p.authenticated),
+          viewer: p.viewer || null,
+          maskedKey: p.maskedKey || null,
+          linkedProject: p.linkedProject || null,
+          teams: Array.isArray(p.teams) ? p.teams : [],
+          teamsError: p.teamsError || '',
+          settingsUrl: p.settingsUrl || 'https://linear.app/settings/account/security',
+          apiKeyInput: '',
+          selectedTeamId: (p.linkedProject && p.linkedProject.teamId) || (p.teams && p.teams[0] ? p.teams[0].id : ''),
+          selectedProjectId: (p.linkedProject && p.linkedProject.projectId) || '',
+          error: '',
+        };
+        renderLinearConnectModal();
+      } else if (msg.type === 'linearKeyResult') {
+        linearModal.submitting = false;
+        if (!msg.ok) {
+          linearModal.error = msg.error || 'No se pudo validar la API Key.';
+          renderLinearConnectModal();
+        } else {
+          const p = msg.payload || {};
+          linearModal = {
+            ...linearModal,
+            authenticated: true,
+            viewer: p.viewer || null,
+            maskedKey: p.maskedKey || null,
+            linkedProject: p.linkedProject || null,
+            teams: Array.isArray(p.teams) ? p.teams : [],
+            teamsError: p.teamsError || '',
+            apiKeyInput: '',
+            selectedTeamId: (p.linkedProject && p.linkedProject.teamId) || (p.teams && p.teams[0] ? p.teams[0].id : ''),
+            selectedProjectId: (p.linkedProject && p.linkedProject.projectId) || '',
+            error: '',
+          };
+          renderLinearConnectModal();
+          if (msg.message) showToast('✓ ' + msg.message);
+        }
+      } else if (msg.type === 'linearLinkResult') {
+        linearModal.submitting = false;
+        if (!msg.ok) {
+          linearModal.error = msg.error || 'No se pudo guardar la vinculación.';
+          renderLinearConnectModal();
+        } else {
+          linearModal.open = false;
+          linearModal.error = '';
+          renderLinearConnectModal();
+          showToast('✓ ' + (msg.message || 'Linear configurado.'));
         }
       } else if (msg.type === 'prActionState') {
         if (catHideTimer) { clearTimeout(catHideTimer); catHideTimer = null; }

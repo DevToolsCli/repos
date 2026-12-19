@@ -322,6 +322,69 @@ export function buildPrSidebarHtml(nonce: string): string {
       color: var(--vscode-descriptionForeground);
       line-height: 1.4;
     }
+    .lin-wrap {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .lin-search-row {
+      padding: 6px 8px 4px;
+    }
+    .lin-inp {
+      width: 100%;
+      height: 23px;
+      background: var(--vscode-input-background);
+      color: var(--vscode-input-foreground);
+      border: 1px solid var(--vscode-input-border, rgba(128,128,128,0.35));
+      border-radius: 2px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-family: inherit;
+    }
+    .lin-list {
+      display: flex;
+      flex-direction: column;
+      padding: 2px 6px 10px;
+      gap: 4px;
+    }
+    .lin-item {
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));
+      border-left: 2px solid #5e6ad2;
+      border-radius: 3px;
+      padding: 5px 7px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .lin-item:hover {
+      border-color: var(--vscode-focusBorder);
+      background: var(--vscode-list-hoverBackground);
+    }
+    .lin-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .lin-code {
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #8b95ff;
+    }
+    .lin-prio {
+      font-size: 9.5px;
+      color: var(--vscode-descriptionForeground);
+    }
+    .lin-title {
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.3;
+      color: var(--vscode-foreground);
+    }
   </style>
 </head>
 <body>
@@ -342,6 +405,7 @@ export function buildPrSidebarHtml(nonce: string): string {
     let rlTimer = null;
     let sbRefreshing = false;
     let sbActionBusy = null;
+    let linearSearch = '';
 
     function formatWait(ms) {
       const s = Math.max(0, Math.ceil(ms / 1000));
@@ -474,6 +538,43 @@ export function buildPrSidebarHtml(nonce: string): string {
 
         let bodyHtml = '';
         const rl = boardState && boardState.rateLimit;
+        const lin = boardState && boardState.linearBacklog;
+        const buildLinearBacklogHtml = () => {
+          if (!lin || !lin.enabled) return '';
+          const allIssues = Array.isArray(lin.issues) ? lin.issues : [];
+          const q = linearSearch.trim().toLowerCase();
+          const filteredLin = q
+            ? allIssues.filter((it) => (it.identifier + ' ' + it.title + ' ' + (it.branchName || '')).toLowerCase().includes(q))
+            : allIssues;
+          const itemsHtml = lin.error && allIssues.length === 0
+            ? '<div class="hint" style="padding:10px;">⚠ Linear: ' + esc(lin.error) + '</div>'
+            : filteredLin.length === 0
+              ? '<div class="hint" style="padding:10px;">' + (allIssues.length === 0 ? 'Sin tareas en Backlog.' : 'Sin coincidencias en Backlog.') + '</div>'
+              : '<div class="lin-list">' + filteredLin.map((it) =>
+                  '<div class="lin-item" data-lin-id="' + esc(it.id) + '" title="Clic para crear rama + PR borrador con ' + esc(it.identifier) + '">' +
+                    '<div class="lin-top">' +
+                      '<span class="lin-code">' + esc(it.identifier) + '</span>' +
+                      (it.priority > 0 ? '<span class="lin-prio">' + esc(it.priorityLabel || '') + '</span>' : '') +
+                    '</div>' +
+                    '<div class="lin-title">' + esc(it.title) + '</div>' +
+                  '</div>'
+                ).join('') + '</div>';
+          return '<div class="lin-wrap">' +
+            '<div class="sec-hd" style="cursor:default;">' +
+              '<span>Backlog · ' + esc(lin.projectLabel || 'Linear') + '</span>' +
+              '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+                '<button type="button" class="mini-icon-btn" id="sb-lin-cfg" title="Configurar Linear (cambiar proyecto o cuenta)">⚙</button>' +
+                '<span>' + filteredLin.length + '</span>' +
+              '</span>' +
+            '</div>' +
+            (allIssues.length > 0
+              ? '<div class="lin-search-row"><input class="lin-inp" id="sb-lin-search" placeholder="Filtrar código (ej. ' + esc((lin.teamKey || 'TUS') + '-42') + ') o título..." value="' + esc(linearSearch) + '" /></div>'
+              : '') +
+            itemsHtml +
+          '</div>';
+        };
+        const linearSectionHtml = buildLinearBacklogHtml();
+
         if (rl && rl.blocked) {
           const left = Math.max(0, (rl.resetAt || 0) - Date.now());
           bodyHtml =
@@ -482,20 +583,24 @@ export function buildPrSidebarHtml(nonce: string): string {
               '<div class="rl-box-timer ' + (left <= 0 ? 'ready' : '') + '" id="sb-rl-timer">' + (left <= 0 ? '¡Cuota lista!' : formatWait(left)) + '</div>' +
               '<div class="rl-box-desc">Reinicio estimado: <strong>' + esc(formatClock(rl.resetAt)) + '</strong>.<br/>' + esc(rl.reason) + '</div>' +
               '<button type="button" class="btn btn-primary" style="justify-content:center;" id="sb-retry-err">↻ Verificar y reintentar</button>' +
-            '</div>';
+            '</div>' +
+            linearSectionHtml;
         } else if (boardState && boardState.error && cards.length === 0) {
           bodyHtml =
             '<div class="hint">' +
               '<span class="b-err">⚠ Error consultando PRs:</span><br/>' +
               esc(boardState.error) +
               '<br/><button type="button" class="link-btn" id="sb-retry-err">Reintentar</button>' +
-            '</div>';
+            '</div>' +
+            linearSectionHtml;
         } else if (cards.length === 0) {
           bodyHtml =
             (rl && rl.degradedToRest
               ? '<div class="rl-degraded-note">ℹ Modo REST activo (GraphQL en 0 · reinicia <strong id="sb-rl-degraded">en ' + formatWait(Math.max(0, (rl.resetAt || 0) - Date.now())) + '</strong>).</div>'
               : '') +
-            '<div class="hint">No hay Pull Requests abiertos en este workspace.<br/>Usa <strong>+ PR</strong> para crear uno desde tu rama actual.</div>';
+            (linearSectionHtml
+              ? linearSectionHtml
+              : '<div class="hint">No hay Pull Requests abiertos en este workspace.<br/>Usa <strong>+ PR</strong> para crear uno desde tu rama actual.<br/><button type="button" class="link-btn" id="sb-connect-linear">Conectar Linear (Backlog opcional)</button></div>');
         } else {
           bodyHtml =
             (rl && rl.degradedToRest
@@ -507,7 +612,9 @@ export function buildPrSidebarHtml(nonce: string): string {
               '<div class="tile" data-open-board="1" title="Ver en Tablero Kanban"><span class="tile-lbl">En proceso</span><span class="tile-val">' + inProgressCount + '</span></div>' +
               '<div class="tile" data-open-board="1" title="Ver en Tablero Kanban"><span class="tile-lbl">Borradores</span><span class="tile-val">' + draftsCount + '</span></div>' +
             '</div>' +
-            '<div class="hint">Haz clic en un PR del <strong>Tablero Kanban</strong> (o elígelo arriba) para inspeccionar aquí sus commits, archivos y acciones de revisión.</div>';
+            (linearSectionHtml
+              ? linearSectionHtml
+              : '<div class="hint">Haz clic en un PR del <strong>Tablero Kanban</strong> (o elígelo arriba) para inspeccionar aquí sus commits, archivos y acciones de revisión.<br/><button type="button" class="link-btn" id="sb-connect-linear">Conectar Linear (Backlog opcional)</button></div>');
         }
 
         root.innerHTML =
@@ -516,6 +623,27 @@ export function buildPrSidebarHtml(nonce: string): string {
 
         syncRlTicker();
         bindCommonHandlers(repos);
+        document.getElementById('sb-connect-linear')?.addEventListener('click', () => {
+          vscode.postMessage({ type: 'openLinearConnect' });
+        });
+        document.getElementById('sb-lin-cfg')?.addEventListener('click', () => {
+          vscode.postMessage({ type: 'openLinearConnect' });
+        });
+        document.getElementById('sb-lin-search')?.addEventListener('input', (e) => {
+          linearSearch = e.target.value;
+          render();
+          const nextInp = document.getElementById('sb-lin-search');
+          if (nextInp) { nextInp.focus(); nextInp.setSelectionRange(linearSearch.length, linearSearch.length); }
+        });
+        root.querySelectorAll('[data-lin-id]').forEach((el) => {
+          el.addEventListener('click', () => {
+            const id = el.getAttribute('data-lin-id');
+            const issue = lin && Array.isArray(lin.issues) ? lin.issues.find((x) => x.id === id) : null;
+            if (!issue) return;
+            const targetRepo = activeRepoDir || (repos[0] ? repos[0].dir : '');
+            vscode.postMessage({ type: 'createPrFromLinear', issue, repoDir: targetRepo });
+          });
+        });
         root.querySelectorAll('[data-open-board]').forEach((el) => {
           el.addEventListener('click', () => vscode.postMessage({ type: 'openBoard' }));
         });
