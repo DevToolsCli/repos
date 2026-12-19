@@ -17,7 +17,14 @@ import {
   syncWorkRepos,
   updateCloudRegistryAsync,
 } from '../../core/repos.ts';
-import { consumeSelfUpdateNotice, runSelfUpdate } from '../../core/selfUpdate.ts';
+import {
+  consumeSelfUpdateNotice,
+  getAutoUpdatePreference,
+  isAutoUpdateDisabledByEnv,
+  runSelfUpdate,
+  toggleAutoUpdateEnabled,
+  triggerSilentSelfUpdate,
+} from '../../core/selfUpdate.ts';
 import { scanStaleBranchesAcrossWorkspaceAsync, StaleBranchCandidate } from '../../core/staleBranches.ts';
 import { applyIgnore, ensureInitializedState, listLocalRepos, setRepoVisible, updateWorkspace } from '../../core/state.ts';
 import { WorkspaceContext } from '../../core/types.ts';
@@ -49,7 +56,12 @@ export interface ActionCategory {
   items: ActionItem[];
 }
 
-export function buildActionCategories(ctx: WorkspaceContext): ActionCategory[] {
+export function buildActionCategories(
+  ctx: WorkspaceContext,
+  opts?: { autoUpdateEnabled?: boolean; autoUpdateDisabledByEnv?: boolean }
+): ActionCategory[] {
+  const autoUpdateEnabled = opts?.autoUpdateEnabled ?? getAutoUpdatePreference() === true;
+  const autoUpdateDisabledByEnv = opts?.autoUpdateDisabledByEnv ?? isAutoUpdateDisabledByEnv();
   const categories: ActionCategory[] = [
     {
       id: 'sync',
@@ -75,6 +87,15 @@ export function buildActionCategories(ctx: WorkspaceContext): ActionCategory[] {
         { id: 'clean', label: 'Limpiar carpetas de repos eliminados', note: 'Borra carpetas fuera de trabajo' },
         { id: 'prune-branches', label: 'Limpiar ramas locales sin remoto (pr br)', note: 'PR cerrados y sin PR' },
         { id: 'upgrade', label: 'Actualizar CLI repos a última versión', note: 'repos upgrade' },
+        {
+          id: 'auto-update',
+          label: autoUpdateEnabled ? 'Auto-actualización: Activa [ON]' : 'Auto-actualización: Inactiva [OFF]',
+          note: autoUpdateDisabledByEnv
+            ? 'bloqueada por REPOS_NO_AUTO_UPDATE / CI'
+            : autoUpdateEnabled
+              ? 'Enter para desactivar (cada 6h)'
+              : 'Enter para activar (cada 6h)',
+        },
       ],
     },
     {
@@ -170,6 +191,8 @@ export const RepoDashboard: React.FC<{
   // Tab 3: Acciones (sub-pestañas por categoría)
   const [actCatIdx, setActCatIdx] = useState(0);
   const [actCursor, setActCursor] = useState(0);
+  const [autoUpdateEnabled, setAutoUpdateEnabledState] = useState<boolean>(() => getAutoUpdatePreference() === true);
+  const autoUpdateDisabledByEnv = isAutoUpdateDisabledByEnv();
 
   // Shared overlays (busy progress + scrollable result log + clean targets)
   const [status, setStatus] = useState(() => consumeSelfUpdateNotice() || '');
@@ -259,7 +282,10 @@ export const RepoDashboard: React.FC<{
     return f ? selectItems.filter((i) => i.name.toLowerCase().includes(f)) : selectItems;
   }, [selectItems, selectFilter]);
 
-  const actionCategories = useMemo(() => buildActionCategories(ctx), [ctx]);
+  const actionCategories = useMemo(
+    () => buildActionCategories(ctx, { autoUpdateEnabled, autoUpdateDisabledByEnv }),
+    [ctx, autoUpdateEnabled, autoUpdateDisabledByEnv]
+  );
   const safeActCatIdx = Math.min(actCatIdx, Math.max(0, actionCategories.length - 1));
   const activeActionCategory = actionCategories[safeActCatIdx] || actionCategories[0];
   const activeActionItems = activeActionCategory ? activeActionCategory.items : [];
@@ -415,6 +441,21 @@ export const RepoDashboard: React.FC<{
             `✓ repos actualizado (v${res.currentVersion} → v${res.latestVersion}) [${res.mode}].`,
             '→ Cierra y vuelve a abrir repos para usar la nueva versión.',
           ]);
+        }
+        return;
+      }
+      case 'auto-update': {
+        const next = toggleAutoUpdateEnabled();
+        setAutoUpdateEnabledState(next);
+        if (autoUpdateDisabledByEnv) {
+          setStatus(
+            `Preferencia guardada (${next ? 'activada' : 'desactivada'}), pero bloqueada en esta sesión por REPOS_NO_AUTO_UPDATE/CI.`
+          );
+        } else if (next) {
+          triggerSilentSelfUpdate();
+          setStatus('✓ Auto-actualización activada (comprueba en segundo plano cada 6h).');
+        } else {
+          setStatus('✓ Auto-actualización desactivada (actualización manual con "repos upgrade").');
         }
         return;
       }

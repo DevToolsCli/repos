@@ -113,14 +113,20 @@ const ConfirmWrapper: React.FC<{
   title: string;
   lines: string[];
   confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  defaultSelected?: 'confirm' | 'cancel';
   onDone: (ok: boolean) => void;
-}> = ({ title, lines, confirmLabel, onDone }) => {
+}> = ({ title, lines, confirmLabel, cancelLabel, danger, defaultSelected, onDone }) => {
   const { exit } = useApp();
   return (
     <CompactConfirm
       title={title}
       lines={lines}
       confirmLabel={confirmLabel}
+      cancelLabel={cancelLabel}
+      danger={danger}
+      defaultSelected={defaultSelected}
       onResult={(ok) => {
         onDone(ok);
         exit();
@@ -133,9 +139,39 @@ export async function runConfirmModal(opts: {
   title: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  defaultSelected?: 'confirm' | 'cancel';
 }): Promise<boolean> {
   const res = await runInk<boolean>((done) => (
-    <ConfirmWrapper title={opts.title} lines={[`  ${opts.message}`]} confirmLabel={opts.confirmLabel} onDone={done} />
+    <ConfirmWrapper
+      title={opts.title}
+      lines={[`  ${opts.message}`]}
+      confirmLabel={opts.confirmLabel}
+      cancelLabel={opts.cancelLabel}
+      danger={opts.danger}
+      defaultSelected={opts.defaultSelected}
+      onDone={done}
+    />
+  ));
+  return Boolean(res);
+}
+
+export async function runAutoUpdatePrompt(): Promise<boolean> {
+  const res = await runInk<boolean>((done) => (
+    <ConfirmWrapper
+      title="repos · Auto-actualización (primera vez)"
+      lines={[
+        '  ¿Deseas activar las actualizaciones automáticas en segundo plano?',
+        '  Comprueba nuevas versiones cada 6h sin bloquear tu terminal (CLI + extensión VS Code).',
+        '  Puedes activarlo o desactivarlo luego en [Acciones] → Actualizar/Instalar o con "repos upgrade".',
+      ]}
+      confirmLabel="Sí, activar"
+      cancelLabel="No, mantener manual"
+      danger={false}
+      defaultSelected="confirm"
+      onDone={done}
+    />
   ));
   return Boolean(res);
 }

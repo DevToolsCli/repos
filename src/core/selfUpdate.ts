@@ -29,6 +29,7 @@ export interface SelfUpdateState {
   updatedAt?: string;
   notified?: boolean;
   lastError?: string;
+  autoUpdateEnabled?: boolean;
 }
 
 interface SelfUpdateLock {
@@ -149,6 +150,7 @@ export function readSelfUpdateState(): SelfUpdateState | null {
       updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
       notified: Boolean(raw.notified),
       lastError: typeof raw.lastError === 'string' ? raw.lastError : undefined,
+      autoUpdateEnabled: typeof raw.autoUpdateEnabled === 'boolean' ? raw.autoUpdateEnabled : undefined,
     };
   } catch {
     return null;
@@ -618,7 +620,7 @@ export function getCheckIntervalMs(): number {
   return DEFAULT_CHECK_INTERVAL_MS;
 }
 
-export function isAutoUpdateDisabled(): boolean {
+export function isAutoUpdateDisabledByEnv(): boolean {
   if (
     process.env.REPOS_NO_AUTO_UPDATE === '1' ||
     process.env.REPOS_NO_AUTO_UPDATE === 'true' ||
@@ -631,6 +633,57 @@ export function isAutoUpdateDisabled(): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * Returns the saved user preference for background auto-update:
+ * - `true`: enabled by user
+ * - `false`: disabled by user
+ * - `null`: not yet configured (first run)
+ */
+export function getAutoUpdatePreference(): boolean | null {
+  const state = readSelfUpdateState();
+  if (!state || typeof state.autoUpdateEnabled !== 'boolean') return null;
+  return state.autoUpdateEnabled;
+}
+
+export function hasAutoUpdatePreference(): boolean {
+  return getAutoUpdatePreference() !== null;
+}
+
+export function isAutoUpdateEnabled(): boolean {
+  if (isAutoUpdateDisabledByEnv()) return false;
+  return getAutoUpdatePreference() === true;
+}
+
+export function setAutoUpdateEnabled(enabled: boolean): SelfUpdateState {
+  const prev = readSelfUpdateState();
+  const next: SelfUpdateState = {
+    ...(prev || { lastCheckedAt: 0 }),
+    autoUpdateEnabled: Boolean(enabled),
+  };
+  writeSelfUpdateState(next);
+  return next;
+}
+
+export function toggleAutoUpdateEnabled(): boolean {
+  const current = getAutoUpdatePreference() === true;
+  const next = !current;
+  setAutoUpdateEnabled(next);
+  return next;
+}
+
+export function clearAutoUpdatePreference(): boolean {
+  const prev = readSelfUpdateState();
+  if (!prev || typeof prev.autoUpdateEnabled !== 'boolean') return false;
+  const next: SelfUpdateState = { ...prev, autoUpdateEnabled: undefined };
+  writeSelfUpdateState(next);
+  return true;
+}
+
+export function isAutoUpdateDisabled(): boolean {
+  if (isAutoUpdateDisabledByEnv()) return true;
+  return getAutoUpdatePreference() !== true;
 }
 
 export function shouldCheckForUpdate(now = Date.now(), intervalMs = getCheckIntervalMs()): boolean {
@@ -787,6 +840,7 @@ export async function runSelfUpdate(opts: SelfUpdateOptions = {}): Promise<SelfU
       updatedAt: new Date().toISOString(),
       notified: !opts.silent,
       lastError: undefined,
+      autoUpdateEnabled: prevState?.autoUpdateEnabled,
     });
     writeSelfUpdateLog(
       `updated: ${currentVersion} -> ${release.version} (${info.mode})${vscodeExtensionUpdated ? ' + vscode-ext' : ''}`

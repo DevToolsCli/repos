@@ -65,8 +65,14 @@ import {
 import { runNxRootInstallSync, triggerNxAutoInstall } from '../core/nx.ts';
 import { createCliProgress, withCliProgress } from '../core/progress.ts';
 import {
+  clearAutoUpdatePreference,
+  getAutoUpdatePreference,
+  hasAutoUpdatePreference,
+  isAutoUpdateDisabledByEnv,
+  isAutoUpdateEnabled,
   readSelfUpdateState,
   runSelfUpdate,
+  setAutoUpdateEnabled,
   triggerSilentSelfUpdate,
 } from '../core/selfUpdate.ts';
 import {
@@ -198,43 +204,55 @@ export function buildProgram(): Command {
     const name = actionCmd.name();
     if (name === '__nx-sync' || name === '__self-update' || name === 'shell-init') return;
     if (name !== 'help' && name !== 'upgrade') {
-      triggerSilentSelfUpdate();
       writeDxContext({ targetDir: process.cwd(), source: 'cli' });
     }
-    if (name === 'help' || name === 'setup' || name === 'upgrade') return;
-    const g = program.opts<{ skipSetup?: boolean }>();
-    if (g.skipSetup || process.env.REPOS_SKIP_SETUP === '1' || process.env.REPOS_SKIP_SETUP === 'true') return;
-    if (isSetupCompleted()) return;
-
-    const rt = getRuntime(program);
-    const report = checkPrerequisites();
-    if (report.ok) {
-      saveSetupRecord(report);
+    if (name === 'help' || name === 'setup' || name === 'upgrade') {
+      if (name === 'setup') triggerSilentSelfUpdate();
       return;
     }
 
+    const g = program.opts<{ skipSetup?: boolean }>();
+    const skipSetup = Boolean(
+      g.skipSetup || process.env.REPOS_SKIP_SETUP === '1' || process.env.REPOS_SKIP_SETUP === 'true'
+    );
+    const rt = getRuntime(program);
     const tty = isTtyAvailable(rt) && !rt.json;
-    if (tty) {
-      const ui = await loadUi();
-      const res = await ui.runSetupWizard();
-      if (res.ok) return;
-      const missing = res.report.checks.filter((c) => !c.ok).map((c) => c.label).join(', ');
-      throw new ReposError(
-        `Requisitos iniciales incompletos: ${missing}. Ejecuta "repos setup" para configurarlos.`,
-        EXIT_ERROR,
-        'PREREQ_FAILED',
-        res.report
-      );
+
+    if (!skipSetup && !isSetupCompleted()) {
+      const report = checkPrerequisites();
+      if (report.ok) {
+        saveSetupRecord(report);
+      } else if (tty) {
+        const ui = await loadUi();
+        const res = await ui.runSetupWizard();
+        if (!res.ok) {
+          const missing = res.report.checks.filter((c) => !c.ok).map((c) => c.label).join(', ');
+          throw new ReposError(
+            `Requisitos iniciales incompletos: ${missing}. Ejecuta "repos setup" para configurarlos.`,
+            EXIT_ERROR,
+            'PREREQ_FAILED',
+            res.report
+          );
+        }
+      } else {
+        const failed = report.checks.filter((c) => !c.ok);
+        const details = failed.map((c) => `- ${c.label}: ${c.detail}${c.hint ? ` (${c.hint})` : ''}`).join('\n');
+        throw new ReposError(
+          `Faltan requisitos iniciales para ejecutar repos:\n${details}`,
+          EXIT_ERROR,
+          'PREREQ_FAILED',
+          report
+        );
+      }
     }
 
-    const failed = report.checks.filter((c) => !c.ok);
-    const details = failed.map((c) => `- ${c.label}: ${c.detail}${c.hint ? ` (${c.hint})` : ''}`).join('\n');
-    throw new ReposError(
-      `Faltan requisitos iniciales para ejecutar repos:\n${details}`,
-      EXIT_ERROR,
-      'PREREQ_FAILED',
-      report
-    );
+    if (!skipSetup && tty && !isAutoUpdateDisabledByEnv() && !hasAutoUpdatePreference()) {
+      const ui = await loadUi();
+      const enabled = await ui.runAutoUpdatePrompt();
+      setAutoUpdateEnabled(enabled);
+    }
+
+    triggerSilentSelfUpdate();
   });
 
   // ---------- default action (repos without subcommand) ----------
@@ -2074,10 +2092,11 @@ export function buildProgram(): Command {
 
       if (cmdOpts.reset) {
         const removed = resetSetupRecord();
+        const clearedAutoUpdate = clearAutoUpdatePreference();
         emitOutput(
           rt,
-          { reset: true, existed: removed },
-          removed
+          { reset: true, existed: removed, autoUpdateReset: clearedAutoUpdate },
+          removed || clearedAutoUpdate
             ? fmt.green('Verificacion inicial reiniciada: se comprobara nuevamente en el proximo arranque.')
             : 'No habia verificacion inicial guardada.'
         );
@@ -2133,6 +2152,10 @@ export function buildProgram(): Command {
       const ui = await loadUi();
       const res = await ui.runSetupWizard();
       if (res.ok) {
+        if (!isAutoUpdateDisabledByEnv() && !hasAutoUpdatePreference()) {
+          const enabled = await ui.runAutoUpdatePrompt();
+          setAutoUpdateEnabled(enabled);
+        }
         console.log(fmt.green('✓ Entorno verificado y listo para usar repos.'));
       } else {
         throw new ReposError(
@@ -2685,8 +2708,72 @@ export function buildProgram(): Command {
     .description('Comprobar y actualizar el binario/paquete de repos a la ultima version')
     .option('--check', 'Solo comprobar si hay una version mas reciente sin instalar')
     .option('-f, --force', 'Reinstalar incluso si ya estas en la ultima version')
-    .action(async (opts: { check?: boolean; force?: boolean }) => {
+    .option('--auto-update <mode>', 'Activar, desactivar o consultar auto-update en segundo plano: on | off | status')
+    .action(async (opts: { check?: boolean; force?: boolean; autoUpdate?: string }) => {
       const rt = getRuntime(program);
+      if (opts.autoUpdate !== undefined) {
+        const mode = String(opts.autoUpdate).trim().toLowerCase();
+        const disabledByEnv = isAutoUpdateDisabledByEnv();
+        if (mode === 'status') {
+          const pref = getAutoUpdatePreference();
+          const effectiveEnabled = isAutoUpdateEnabled();
+          const label = disabledByEnv
+            ? fmt.yellow(
+                `ℹ Auto-actualizacion: ${pref === true ? 'activada' : pref === false ? 'desactivada' : 'sin configurar'}, pero bloqueada en esta sesion por REPOS_NO_AUTO_UPDATE/CI.`
+              )
+            : pref === true
+              ? fmt.green('✓ Auto-actualizacion: activada (comprueba en segundo plano cada 6h).')
+              : pref === false
+                ? fmt.yellow('ℹ Auto-actualizacion: desactivada (actualizaciones solo manuales con "repos upgrade").')
+                : fmt.yellow('ℹ Auto-actualizacion: pendiente de configurar (se preguntara al abrir repos).');
+          emitOutput(
+            rt,
+            {
+              autoUpdateEnabled: pref === true,
+              configured: pref !== null,
+              disabledByEnv,
+              effectiveEnabled,
+            },
+            label
+          );
+          return;
+        }
+        if (mode === 'on' || mode === 'enable' || mode === 'true' || mode === '1') {
+          setAutoUpdateEnabled(true);
+          emitOutput(
+            rt,
+            {
+              autoUpdateEnabled: true,
+              configured: true,
+              disabledByEnv,
+              effectiveEnabled: !disabledByEnv,
+            },
+            disabledByEnv
+              ? fmt.yellow('✓ Auto-actualizacion activada en configuracion (bloqueada en esta sesion por REPOS_NO_AUTO_UPDATE/CI).')
+              : fmt.green('✓ Auto-actualizacion activada (comprueba en segundo plano cada 6h).')
+          );
+          return;
+        }
+        if (mode === 'off' || mode === 'disable' || mode === 'false' || mode === '0') {
+          setAutoUpdateEnabled(false);
+          emitOutput(
+            rt,
+            {
+              autoUpdateEnabled: false,
+              configured: true,
+              disabledByEnv,
+              effectiveEnabled: false,
+            },
+            fmt.green('✓ Auto-actualizacion desactivada (puedes actualizar manualmente con "repos upgrade").')
+          );
+          return;
+        }
+        throw new ReposError(
+          `Valor invalido para --auto-update: "${opts.autoUpdate}". Usa: on | off | status.`,
+          EXIT_USAGE,
+          'INVALID_AUTO_UPDATE_MODE'
+        );
+      }
       const res = await withCliProgress(
         rt,
         opts.check ? 'Comprobando última versión de repos' : 'Actualizando repos y extensión VS Code',

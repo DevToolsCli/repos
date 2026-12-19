@@ -126,6 +126,7 @@ export interface CompactConfirmProps {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  defaultSelected?: 'confirm' | 'cancel';
   onResult: (confirmed: boolean) => void;
 }
 
@@ -135,9 +136,10 @@ export const CompactConfirm: React.FC<CompactConfirmProps> = ({
   confirmLabel = 'Confirmar',
   cancelLabel = 'Cancelar',
   danger = true,
+  defaultSelected = 'cancel',
   onResult,
 }) => {
-  const [selected, setSelected] = useState<'confirm' | 'cancel'>('cancel');
+  const [selected, setSelected] = useState<'confirm' | 'cancel'>(defaultSelected);
 
   useInput((input, key) => {
     if (key.escape || (key.ctrl && input === 'c') || input === 'q' || input === 'Q') {

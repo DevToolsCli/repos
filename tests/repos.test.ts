@@ -12,12 +12,19 @@ import {
 } from '../src/core/branch.ts';
 import { parseOrgFromRemoteUrl, resolveWorkspaceContext } from '../src/core/config.ts';
 import {
+  clearAutoUpdatePreference,
   compareSemver,
   consumeSelfUpdateNotice,
   detectInstallInfo,
+  getAutoUpdatePreference,
+  hasAutoUpdatePreference,
+  isAutoUpdateDisabled,
+  isAutoUpdateEnabled,
   isNewerVersion,
   runSelfUpdate,
+  setAutoUpdateEnabled,
   shouldCheckForUpdate,
+  toggleAutoUpdateEnabled,
   validateBinaryHeader,
   validateVsixHeader,
 } from '../src/core/selfUpdate.ts';
@@ -130,6 +137,7 @@ describe('core utilities', () => {
     const flatWithout = withoutRepo.flatMap((c) => c.items.map((i) => i.id));
     expect(new Set(flatWithout).size).toBe(flatWithout.length);
     expect(flatWithout.sort()).toEqual([
+      'auto-update',
       'clean',
       'config',
       'copy',
@@ -146,6 +154,22 @@ describe('core utilities', () => {
       'update',
       'upgrade',
     ]);
+
+    const updateTabOff = buildActionCategories(
+      { ...baseCtx, repoDir: null, repoName: null },
+      { autoUpdateEnabled: false, autoUpdateDisabledByEnv: false }
+    ).find((c) => c.id === 'update')!;
+    const autoOff = updateTabOff.items.find((i) => i.id === 'auto-update')!;
+    expect(autoOff.label).toContain('[OFF]');
+    expect(autoOff.note).toContain('activar');
+
+    const updateTabOn = buildActionCategories(
+      { ...baseCtx, repoDir: null, repoName: null },
+      { autoUpdateEnabled: true, autoUpdateDisabledByEnv: false }
+    ).find((c) => c.id === 'update')!;
+    const autoOn = updateTabOn.items.find((i) => i.id === 'auto-update')!;
+    expect(autoOn.label).toContain('[ON]');
+    expect(autoOn.note).toContain('desactivar');
 
     const withRepo = buildActionCategories({ ...baseCtx, repoDir: '/tmp/frontend-web', repoName: 'frontend-web' });
     expect(withRepo.map((c) => c.id)).toEqual(['sync', 'update', 'config', 'repo']);
@@ -285,6 +309,7 @@ describe('core utilities', () => {
 
       // 2. Valid ELF download replaces binary atomically and sets cooldown + one-time discreet notice
       serveCorrupt = false;
+      setAutoUpdateEnabled(true);
       const okRes = await runSelfUpdate({
         silent: true,
         skipVsCodeExtension: true,
@@ -296,6 +321,7 @@ describe('core utilities', () => {
       });
       expect(okRes.updated).toBe(true);
       expect(okRes.latestVersion).toBe('2.9.0');
+      expect(getAutoUpdatePreference()).toBe(true);
       expect(fs.readFileSync(targetBin).includes(Buffer.from('REPOS_NEW_BINARY_2_9_0'))).toBe(true);
       expect(shouldCheckForUpdate(Date.now(), 60_000)).toBe(false);
 
@@ -353,6 +379,87 @@ describe('core utilities', () => {
       server.stop(true);
       if (prevDataDir === undefined) delete process.env.REPOS_DATA_DIR;
       else process.env.REPOS_DATA_DIR = prevDataDir;
+    }
+  });
+
+  test('auto-update preference defaults to unconfigured, toggles cleanly, respects env overrides, and works via repos upgrade --auto-update', () => {
+    const prevDataDir = process.env.REPOS_DATA_DIR;
+    const prevNoAuto = process.env.REPOS_NO_AUTO_UPDATE;
+    const prevCi = process.env.CI;
+    const prefDataDir = path.join(tmpBase, 'auto-update-pref-data');
+    process.env.REPOS_DATA_DIR = prefDataDir;
+    delete process.env.REPOS_NO_AUTO_UPDATE;
+    delete process.env.CI;
+
+    try {
+      // 1. Fresh install: not configured yet -> background auto-update stays disabled until user chooses
+      expect(getAutoUpdatePreference()).toBeNull();
+      expect(hasAutoUpdatePreference()).toBe(false);
+      expect(isAutoUpdateEnabled()).toBe(false);
+      expect(isAutoUpdateDisabled()).toBe(true);
+
+      // 2. Enable via API & toggle
+      setAutoUpdateEnabled(true);
+      expect(getAutoUpdatePreference()).toBe(true);
+      expect(hasAutoUpdatePreference()).toBe(true);
+      expect(isAutoUpdateEnabled()).toBe(true);
+      expect(isAutoUpdateDisabled()).toBe(false);
+
+      // Env var still overrides saved preference
+      process.env.REPOS_NO_AUTO_UPDATE = '1';
+      expect(isAutoUpdateEnabled()).toBe(false);
+      expect(isAutoUpdateDisabled()).toBe(true);
+      delete process.env.REPOS_NO_AUTO_UPDATE;
+
+      expect(toggleAutoUpdateEnabled()).toBe(false);
+      expect(getAutoUpdatePreference()).toBe(false);
+      expect(isAutoUpdateDisabled()).toBe(true);
+
+      expect(toggleAutoUpdateEnabled()).toBe(true);
+      expect(getAutoUpdatePreference()).toBe(true);
+
+      // 3. Clear resets to first-run state
+      expect(clearAutoUpdatePreference()).toBe(true);
+      expect(getAutoUpdatePreference()).toBeNull();
+      expect(hasAutoUpdatePreference()).toBe(false);
+
+      // 4. Compiled CLI `repos upgrade --auto-update status|on|off --json`
+      const cleanEnv: NodeJS.ProcessEnv = {
+        REPOS_DATA_DIR: prefDataDir,
+        REPOS_NO_AUTO_UPDATE: '',
+        REPOS_DISABLE_AUTO_UPDATE: '',
+        CI: '',
+      };
+      const st0 = runRepos(['upgrade', '--auto-update', 'status', '--json'], tmpBase, cleanEnv);
+      expect(st0.status).toBe(0);
+      expect(JSON.parse(st0.stdout).data).toEqual({
+        autoUpdateEnabled: false,
+        configured: false,
+        disabledByEnv: false,
+        effectiveEnabled: false,
+      });
+
+      const onRes = runRepos(['upgrade', '--auto-update', 'on', '--json'], tmpBase, cleanEnv);
+      expect(onRes.status).toBe(0);
+      expect(JSON.parse(onRes.stdout).data.autoUpdateEnabled).toBe(true);
+      expect(JSON.parse(onRes.stdout).data.effectiveEnabled).toBe(true);
+
+      const offRes = runRepos(['upgrade', '--auto-update', 'off', '--json'], tmpBase, cleanEnv);
+      expect(offRes.status).toBe(0);
+      expect(JSON.parse(offRes.stdout).data.autoUpdateEnabled).toBe(false);
+      expect(JSON.parse(offRes.stdout).data.configured).toBe(true);
+
+      const resetRes = runRepos(['setup', '--reset', '--json'], tmpBase, cleanEnv);
+      expect(resetRes.status).toBe(0);
+      expect(JSON.parse(resetRes.stdout).data.autoUpdateReset).toBe(true);
+      expect(getAutoUpdatePreference()).toBeNull();
+    } finally {
+      if (prevDataDir === undefined) delete process.env.REPOS_DATA_DIR;
+      else process.env.REPOS_DATA_DIR = prevDataDir;
+      if (prevNoAuto === undefined) delete process.env.REPOS_NO_AUTO_UPDATE;
+      else process.env.REPOS_NO_AUTO_UPDATE = prevNoAuto;
+      if (prevCi === undefined) delete process.env.CI;
+      else process.env.CI = prevCi;
     }
   });
 
