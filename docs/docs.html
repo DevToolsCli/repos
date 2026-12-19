@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Documentación de repos — Guía técnica, comandos, configuración y modo sin TTY</title>
+  <meta name="description" content="Guía oficial de repos CLI: primeros pasos, modos de operación, comandos, integración con Linear, extensión VS Code DX, archivos de configuración y modo sin TTY." />
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color" />
+  <link rel="icon" href="./favicon.ico" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('repos_docs_theme_v1');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#1b1a19' : '#ffffff');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./docs.css" />
+</head>
+<body class="docs-body">
+  <nav id="dt-org-nav" data-devtools-repo="repos" aria-label="Navegación de organización DevToolsCli" style="min-height:39px;border-bottom:1px solid rgba(128,128,128,0.18);display:flex;align-items:center;padding:0 24px;font-size:12.5px;">
+    <a href="https://devtoolscli.github.io/.github/" style="color:inherit;text-decoration:none;font-weight:600;">← DevToolsCli · Catálogo</a>
+  </nav>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-group">
+        <a href="./index.html" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <circle cx="6.5" cy="5.5" r="2.3" stroke="currentColor" stroke-width="2" />
+              <circle cx="6.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" />
+              <circle cx="17.5" cy="10.5" r="2.3" stroke="var(--accent)" stroke-width="2" />
+              <path d="M6.5 7.8V16.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path d="M6.5 14.5C6.5 11.7 9.6 10.5 15.2 10.5" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="brand-name">repos</span>
+        </a>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <nav class="nav-links" aria-label="Navegación principal">
+          <a href="./index.html">Inicio</a>
+          <a href="./index.html#instalacion">Quickstart</a>
+          <a href="./index.html#simulador">Simulador</a>
+          <a href="./docs.html" aria-current="page" style="color: var(--accent); font-weight: 600;">Documentación</a>
+          <a href="./index.html#planes">Planes</a>
+        </nav>
+      </div>
+      <div class="topbar-actions">
+        <a class="nav-ext" href="https://github.com/DevToolsCli/repos/releases/latest" target="_blank" rel="noopener">
+          <span class="release-dot"></span>
+          <span id="latest-tag-badge">v2.3.1</span>
+        </a>
+        <button
+          type="button"
+          id="theme-toggle"
+          class="btn btn-subtle btn-sm theme-toggle"
+          aria-label="Cambiar a modo oscuro"
+          aria-pressed="false"
+          title="Cambiar tema (claro / oscuro)"
+        >
+          <span class="theme-icon" aria-hidden="true">
+            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+            </svg>
+          </span>
+          <span class="theme-toggle-label" id="theme-toggle-label">Oscuro</span>
+        </button>
+        <a class="btn btn-subtle btn-sm" href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener">
+          GitHub
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Sidebar Trigger -->
+  <div class="docs-mobile-bar">
+    <button type="button" class="docs-mobile-menu-btn" id="docs-mobile-open" aria-expanded="false" aria-controls="docs-sidebar">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6" />
+        <line x1="3" y1="12" x2="21" y2="12" />
+        <line x1="3" y1="18" x2="21" y2="18" />
+      </svg>
+      Índice y buscador
+    </button>
+    <span class="docs-mobile-crumb" id="docs-mobile-crumb">Primeros pasos</span>
+  </div>
+
+  <div class="docs-backdrop" id="docs-backdrop" aria-hidden="true"></div>
+
+  <div class="docs-shell">
+    <!-- Persistent Left Sidebar with Live Search -->
+    <aside class="docs-sidebar" id="docs-sidebar" aria-label="Navegación de documentación">
+      <div class="docs-sidebar-head">
+        <strong>Documentación de repos</strong>
+        <button type="button" class="docs-sidebar-close" id="docs-sidebar-close" aria-label="Cerrar menú">×</button>
+      </div>
+
+      <div class="docs-search-wrap">
+        <div class="docs-search-field">
+          <span class="docs-search-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </span>
+          <input
+            type="search"
+            id="docs-search"
+            class="docs-search-input"
+            placeholder="Buscar comandos, config, flags..."
+            aria-label="Buscar en la documentación"
+            autocomplete="off"
+          />
+          <kbd class="docs-search-kbd" id="docs-search-kbd">/</kbd>
+          <button type="button" class="docs-search-clear" id="docs-search-clear" aria-label="Limpiar búsqueda">×</button>
+        </div>
+        <div class="docs-search-status" id="docs-search-status" role="status" aria-live="polite"></div>
+      </div>
+
+      <nav class="docs-nav" aria-label="Secciones de la guía">
+        <div class="docs-nav-group">
+          <span class="docs-nav-heading">Inicio</span>
+          <a class="docs-nav-link" href="#primeros-pasos">Primeros pasos y requisitos</a>
+          <a class="docs-nav-link" href="#avisos-entorno">Avisos clave del entorno</a>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Documentation Content -->
+    <main class="docs-main" id="docs-main">
+      <header class="docs-hero">
+        <p class="eyebrow">Guía oficial · DevToolsCli / repos</p>
+        <h1>Documentación técnica de <code>repos</code></h1>
+        <p class="docs-hero-lead">
+          Referencia completa para instalar, configurar y automatizar <code>repos</code> en equipos multi-repositorio, tanto en terminal interactiva (TUI) como en pipelines y agentes sin TTY.
+        </p>
+        <div class="docs-hero-meta">
+          <span class="docs-meta-pill">Versión: <code>v2.3.1</code></span>
+          <span class="docs-meta-pill">Plataformas: <code>Linux · WSL · Windows</code></span>
+          <span class="docs-meta-pill">Licencia: <code>MIT</code></span>
+          <span class="docs-meta-pill">Atajo buscar: <code>/</code> o <code>Ctrl+K</code></span>
+        </div>
+      </header>
+
+      <div class="docs-empty-state" id="docs-empty-state" role="status">
+        <h2>Sin resultados para «<span id="docs-empty-query"></span>»</h2>
+        <p>Prueba con un comando (por ejemplo <code>focus</code>, <code>linear</code>, <code>copy</code>, <code>upgrade</code>) o un archivo de configuración (<code>repos.config.json</code>, <code>auto.json</code>).</p>
+        <button type="button" class="btn btn-secondary btn-sm" id="docs-empty-reset">Restablecer búsqueda</button>
+      </div>
+
+      <section class="docs-section" id="primeros-pasos" data-search="instalacion requisitos git gh auth login setup primer arranque shell-init">
+        <p class="docs-section-eyebrow">Inicio</p>
+        <h2>Primeros pasos y requisitos</h2>
+        <p>
+          Antes de ejecutar <code>repos</code> necesitas <strong>Git</strong> configurado con tu identidad global y <strong>GitHub CLI (<code>gh</code>)</strong> con sesión activa. La primera vez que abres la herramienta, <code>repos</code> valida estos requisitos automáticamente y te pregunta si deseas activar las actualizaciones automáticas en segundo plano.
+        </p>
+
+        <div class="callout callout-note" role="note">
+          <span class="callout-title">ℹ Nota · Verificación automática</span>
+          <p>En cualquier momento puedes volver a ejecutar la verificación inicial con <code>repos setup</code> o reiniciarla por completo con <code>repos setup --reset</code>.</p>
+        </div>
+
+        <div class="docs-code-block">
+          <pre class="doc-code"><code id="docs-code-prereqs"># 1. Configura tu identidad global de Git
+git config --global user.name "Tu Nombre"
+git config --global user.email "tu@correo.com"
+
+# 2. Inicia sesión en GitHub CLI
+gh auth login
+
+# 3. Verifica todo con repos
+repos setup --check</code></pre>
+          <button type="button" class="copy-btn" data-copy="docs-code-prereqs">Copiar</button>
+        </div>
+      </section>
+
+      <section class="docs-section" id="avisos-entorno" data-search="avisos tips advertencias shell hook auto-update permisos">
+        <p class="docs-section-eyebrow">Recomendaciones</p>
+        <h2>Avisos clave del entorno</h2>
+        <p>
+          Estas convenciones evitan sorpresas al trabajar con workspaces multi-repositorio, hooks de shell y automatizaciones.
+        </p>
+
+        <div class="callout callout-tip" role="note">
+          <span class="callout-title">✓ Consejo · Integración de shell</span>
+          <p>Activa <code>repos shell-init bash</code>, <code>zsh</code> o <code>powershell</code> (incluido por defecto en el instalador recomendado) para que <code>focus</code>, <code>into</code>, <code>t</code> y la salida al repositorio raíz cambien de carpeta en tu terminal actual sin abrir subshells.</p>
+        </div>
+
+        <div class="callout callout-important" role="note">
+          <span class="callout-title">◆ Importante · Control de auto-actualización (v2.3.1)</span>
+          <p>Al abrir <code>repos</code> por primera vez en terminal interactiva, te pregunta si deseas activar el auto-update en segundo plano. Puedes cambiar tu elección en cualquier momento desde <strong>[Acciones] → Actualizar/Instalar</strong> o con <code>repos upgrade --auto-update on|off|status</code>.</p>
+        </div>
+
+        <div class="callout callout-warning" role="note">
+          <span class="callout-title">⚠ Advertencia · Operaciones masivas sin TTY</span>
+          <p>Comandos que modifican múltiples ramas o borran carpetas locales (como <code>repos sync --all</code> o <code>repos clean</code>) requieren confirmación explícita (<code>--accept</code> o <code>-y</code>) cuando se ejecutan sin terminal interactiva.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right "En esta página" TOC -->
+    <aside class="docs-toc" aria-label="En esta página">
+      <p class="docs-toc-title">En esta página</p>
+      <ul class="docs-toc-list">
+        <li><a class="docs-toc-link" href="#primeros-pasos">Primeros pasos</a></li>
+        <li><a class="docs-toc-link" href="#avisos-entorno">Avisos del entorno</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <strong>repos</strong> · DevToolsCli · Documentación técnica
+      </div>
+      <div class="footer-links">
+        <a href="./index.html">Inicio</a>
+        <a href="./index.html#simulador">Simulador</a>
+        <a href="./index.html#instalacion">Quickstart</a>
+        <a href="https://devtoolscli.github.io/.github/">Catálogo DevToolsCli</a>
+        <a href="https://www.npmjs.com/package/@devtoolscli/repos" target="_blank" rel="noopener">npm</a>
+        <a href="https://github.com/DevToolsCli/repos/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://devtoolscli.github.io/.github/org-nav.js" defer></script>
+  <script src="./docs.js"></script>
+</body>
+</html>
