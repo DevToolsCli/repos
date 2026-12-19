@@ -365,6 +365,19 @@
         protectedBranches: ['main', 'master'],
         ignoreFiles: { '*': [], 'frontend-web': ['vite.config.ts'] },
         commitSeparator: '/',
+        linear: { teamKey: 'DEV', teamName: 'Acme Core', projectName: 'Checkout & Pagos' },
+      },
+      linear: {
+        authenticated: true,
+        userName: 'dev-lead',
+        teamKey: 'DEV',
+        teamName: 'Acme Core',
+        projectName: 'Checkout & Pagos',
+        backlog: [
+          { id: 'DEV-104', title: 'Filtro por estado en pagos', priority: 'Alta' },
+          { id: 'DEV-108', title: 'Retry idempotente en webhooks Stripe', priority: 'Media' },
+          { id: 'DEV-112', title: 'Exportar CSV de conciliación diaria', priority: 'Baja' },
+        ],
       },
       repos: [
         { name: 'api-gateway', visible: true, downloaded: true, branch: 'main', branchCount: 2, pendingPush: 0, pendingPull: 2, prs: 1, focus: null },
@@ -504,6 +517,10 @@
         viewed: [],
         pending: [],
         toast: '',
+        newPrModal: null, // null | { repo, base, branch, title }
+        linearModal: false,
+        linearSearch: '',
+        kittenBusy: null, // null | { label }
       },
     };
   }
@@ -1073,7 +1090,10 @@
           `  <span class="tok-key">"focusGuard"</span>: <span class="tok-str">"${esc(st.rootConfig.focusGuard)}"</span>,`,
           `  <span class="tok-key">"protectedBranches"</span>: [${st.rootConfig.protectedBranches.map((b) => `<span class="tok-str">"${esc(b)}"</span>`).join(', ')}],`,
           `  <span class="tok-key">"ignoreFiles"</span>: { <span class="tok-key">"frontend-web"</span>: [<span class="tok-str">"vite.config.ts"</span>] },`,
-          `  <span class="tok-key">"commit"</span>: { <span class="tok-key">"separator"</span>: <span class="tok-str">"${esc(st.rootConfig.commitSeparator)}"</span> }`,
+          `  <span class="tok-key">"commit"</span>: { <span class="tok-key">"separator"</span>: <span class="tok-str">"${esc(st.rootConfig.commitSeparator)}"</span> }${st.rootConfig.linear ? ',' : ''}`,
+          ...(st.rootConfig.linear
+            ? [`  <span class="tok-key">"linear"</span>: { <span class="tok-key">"teamKey"</span>: <span class="tok-str">"${esc(st.rootConfig.linear.teamKey)}"</span>, <span class="tok-key">"projectName"</span>: <span class="tok-str">"${esc(st.rootConfig.linear.projectName)}"</span> }`]
+            : []),
           '}',
         ],
       },
@@ -1155,14 +1175,15 @@
     // Update Activity Bar active state & sidebar layout according to selected VS Code DX section
     const sidebarTitleEl = document.getElementById('sidebar-title-label');
     const sbView = st.ext.sidebarView || 'explorer';
+    const actHighlight = sbView === 'review' ? 'kanban' : sbView;
     document.querySelectorAll('[data-act-view]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.actView === sbView);
+      btn.classList.toggle('active', btn.dataset.actView === actHighlight);
     });
     if (sidebarTitleEl) {
       sidebarTitleEl.textContent =
         sbView === 'circuit' ? 'REPOS DX · CIRCUITO' :
-        sbView === 'kanban' ? 'REPOS DX · PR KANBAN' :
-        sbView === 'review' ? 'REPOS DX · VISOR PR' : 'EXPLORER';
+        sbView === 'kanban' ? 'REPOS DX · PULL REQUESTS' :
+        sbView === 'review' ? `REPOS DX · PR #${st.ext.selectedPrNumber}` : 'EXPLORER';
     }
     if (explorerEl) {
       explorerEl.style.display = sbView === 'explorer' ? '' : 'none';
@@ -1390,35 +1411,143 @@
     },
   ];
 
+  function getLinearBacklogMatches(query) {
+    if (!st.linear || !st.linear.authenticated || !st.rootConfig.linear) return [];
+    const q = (query || '').trim().toLowerCase();
+    return st.linear.backlog.filter((item) => {
+      if (!q) return true;
+      return item.id.toLowerCase().includes(q) || item.title.toLowerCase().includes(q);
+    });
+  }
+
+  function suggestSlugFromLinear(issue) {
+    const clean = issue.title
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 22);
+    return `feat/${issue.id}-${clean || 'task'}`;
+  }
+
+  function renderKittenToastHtml() {
+    if (!st.ext.kittenBusy) return '';
+    return `<div class="ext-kitten-toast" role="status">` +
+      `<svg class="ext-kitten-bob" width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">` +
+        `<path d="M7 13L5 5l7 4h8l7-4-2 8a9 9 0 0 1-18 0z" fill="#479ef5" fill-opacity="0.22" stroke="#58a6ff" stroke-width="1.8" stroke-linejoin="round"/>` +
+        `<circle cx="12.5" cy="15" r="1.4" fill="#e6edf3"/><circle cx="19.5" cy="15" r="1.4" fill="#e6edf3"/>` +
+        `<path d="M14.5 18.5c1 .9 2 .9 3 0" stroke="#7ee787" stroke-width="1.6" stroke-linecap="round"/>` +
+      `</svg>` +
+      `<div><div style="font-weight:700;color:#58a6ff;">${esc(st.ext.kittenBusy.label)}</div><div style="font-size:9.5px;color:#9da5b4;">No bloqueante · actualizando tablero...</div></div>` +
+    `</div>`;
+  }
+
+  function triggerKittenAction(label, onDone) {
+    st.ext.kittenBusy = { label };
+    renderIDE();
+    window.setTimeout(() => {
+      st.ext.kittenBusy = null;
+      if (typeof onDone === 'function') onDone();
+      renderAll();
+    }, 950);
+  }
+
   function renderVsCodeCircuitPanel() {
     if (!circuitPanelEl) return;
     const sbView = st.ext.sidebarView || 'circuit';
     const activeRepoObj = st.repos.find((r) => r.name === st.activeRepo) || st.repos[0];
     const activeBranchName = activeRepoObj ? activeRepoObj.branch : 'feat/search-filter';
 
-    // Sidebar 2: PR Kanban lateral
+    // Unified Sidebar 2 (no PR selected): Kanban summary + contextual Linear Backlog
     if (sbView === 'kanban') {
       const openPrs = st.prs.filter((p) => p.state === 'OPEN');
-      const mine = openPrs.filter((p) => !p.draft && p.inInbox);
+      const drafts = openPrs.filter((p) => p.draft).length;
+      const inProg = openPrs.filter((p) => !p.draft && !p.inInbox && !p.reviewer).length;
+      const inRev = openPrs.filter((p) => !p.draft && !p.inInbox && p.reviewer).length;
+      const mine = openPrs.filter((p) => !p.draft && p.inInbox).length;
+      const linearLinked = Boolean(st.linear.authenticated && st.rootConfig.linear);
+      const backlogItems = linearLinked ? getLinearBacklogMatches(st.ext.linearSearch) : [];
+
+      const linearBlockHtml = linearLinked
+        ? `<div class="ext-linear-box">` +
+            `<div class="ext-linear-hd">` +
+              `<span>◈ Linear Backlog · ${esc(st.rootConfig.linear.teamKey)}</span>` +
+              `<button type="button" class="c-chip" id="ext-open-linear-cfg" title="Configurar Linear">⚙</button>` +
+            `</div>` +
+            `<input type="text" class="ext-input" id="ext-linear-search" placeholder="Filtrar código o tarea..." value="${esc(st.ext.linearSearch || '')}" />` +
+            backlogItems.map((it) =>
+              `<div class="ext-linear-item" data-linear-create="${esc(it.id)}" title="Clic para crear Rama + PR con ${esc(it.id)}">` +
+                `<div style="display:flex;justify-content:space-between;align-items:center;"><span class="ext-linear-code">${esc(it.id)}</span><span style="font-size:9px;color:#858585;">+ PR</span></div>` +
+                `<div class="ext-linear-title">${esc(it.title)}</div>` +
+              `</div>`
+            ).join('') +
+            (backlogItems.length === 0 ? `<div style="font-size:9.5px;color:#858585;">Sin coincidencias en Backlog.</div>` : '') +
+          `</div>`
+        : `<div class="ext-linear-box">` +
+            `<div class="ext-linear-hd"><span>◈ Linear (opcional)</span></div>` +
+            `<div style="font-size:9.5px;color:#9da5b4;">Conecta tu Personal API Key para ver tu Backlog aquí y autocompletar códigos.</div>` +
+            `<button type="button" class="ext-btn ext-btn-primary" id="ext-open-linear-cfg">Conectar Linear</button>` +
+          `</div>`;
+
       circuitPanelEl.innerHTML =
         `<div class="circuit-hd">` +
-          `<span>⌘ ${esc(st.activeRepo)} · ⎇ ${esc(activeBranchName)}</span>` +
-          `<button type="button" class="circuit-hd-btn" id="ext-open-board-btn">Central</button>` +
+          `<span>⊞ Tablero PRs</span>` +
+          `<span style="display:flex;gap:3px;">` +
+            `<button type="button" class="circuit-hd-btn" id="ext-sb-newpr">+ PR</button>` +
+            `<button type="button" class="circuit-hd-btn" id="ext-open-board-btn">Central</button>` +
+          `</span>` +
         `</div>` +
-        `<div class="circuit-list" style="padding:6px;display:flex;flex-direction:column;gap:5px;">` +
+        `<div class="ext-sb-kpis">` +
+          `<div class="ext-sb-kpi"><span>Borradores</span><strong>${drafts}</strong></div>` +
+          `<div class="ext-sb-kpi"><span>Proceso</span><strong>${inProg}</strong></div>` +
+          `<div class="ext-sb-kpi"><span>Revisión</span><strong>${inRev}</strong></div>` +
+          `<div class="ext-sb-kpi mine"><span>Míos</span><strong>${mine}</strong></div>` +
+        `</div>` +
+        linearBlockHtml +
+        `<div class="circuit-list" style="padding:4px 6px;display:flex;flex-direction:column;gap:4px;">` +
+          `<div style="font-size:9px;color:#858585;text-transform:uppercase;font-weight:700;">PRs abiertos (${openPrs.length})</div>` +
           openPrs.map((p) => {
             const isCur = p.head === activeBranchName;
             return `<div class="ext-card ${isCur ? 'cur-branch' : ''}" data-circuit-pr="${p.number}">` +
               `<div class="ext-card-meta"><span style="color:#58a6ff;font-weight:600;">${esc(st.activeRepo)}</span><span>${isCur ? '<span class="ext-cur-br">● Rama</span> ' : ''}#${p.number}</span></div>` +
               `<div class="ext-card-title">${esc(p.title)}</div>` +
-              `<div class="ext-card-meta"><span>${esc(p.head)} → ${esc(p.base)}</span></div>` +
             `</div>`;
           }).join('') +
-          `<div style="font-size:10px;color:#858585;padding-top:2px;">Míos: ${mine.length} · Total: ${openPrs.length}</div>` +
         `</div>`;
+
       document.getElementById('ext-open-board-btn')?.addEventListener('click', () => {
         st.activeFile = '__ext_board__';
         renderIDE();
+      });
+      document.getElementById('ext-sb-newpr')?.addEventListener('click', () => {
+        st.activeFile = '__ext_board__';
+        st.ext.newPrModal = { repo: st.activeRepo || 'frontend-web', base: 'main', branch: '', title: '' };
+        renderIDE();
+      });
+      document.getElementById('ext-open-linear-cfg')?.addEventListener('click', () => {
+        st.activeFile = '__ext_board__';
+        st.ext.linearModal = true;
+        renderIDE();
+      });
+      document.getElementById('ext-linear-search')?.addEventListener('input', (ev) => {
+        st.ext.linearSearch = ev.target.value;
+        renderVsCodeCircuitPanel();
+        const inp = document.getElementById('ext-linear-search');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      });
+      circuitPanelEl.querySelectorAll('[data-linear-create]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const item = st.linear.backlog.find((b) => b.id === el.dataset.linearCreate);
+          st.activeFile = '__ext_board__';
+          st.ext.newPrModal = {
+            repo: st.activeRepo || 'frontend-web',
+            base: 'main',
+            branch: item ? suggestSlugFromLinear(item) : 'feat/DEV-104',
+            title: item ? `feat/${item.id}: ${item.title}` : '',
+          };
+          renderIDE();
+        });
       });
       circuitPanelEl.querySelectorAll('[data-circuit-pr]').forEach((el) => {
         el.addEventListener('click', () => {
@@ -1431,20 +1560,20 @@
       return;
     }
 
-    // Sidebar 3: Visor y Comparador PR lateral
+    // Unified Sidebar 2 (PR selected): hides Linear Backlog & morphs into PR Comparator
     if (sbView === 'review') {
       const viewedSet = new Set(st.ext.viewed);
       const fIdx = Math.min(st.ext.fileIdx, EXT_SMART_FILES.length - 1);
       circuitPanelEl.innerHTML =
         `<div class="circuit-hd">` +
-          `<span>PR #${st.ext.selectedPrNumber} · ${esc(st.activeRepo)}</span>` +
+          `<button type="button" class="circuit-hd-btn" id="ext-sb-back-kanban">← PRs</button>` +
           `<span style="display:flex;gap:3px;">` +
             `<button type="button" class="c-chip ${st.ext.compareMode === 'guide' ? 'active' : ''}" data-sb-cmp="guide">◎ Guía</button>` +
             `<button type="button" class="c-chip ${st.ext.compareMode === 'split' ? 'active' : ''}" data-sb-cmp="split">⇄ Split</button>` +
           `</span>` +
         `</div>` +
         `<div class="circuit-list" style="padding:4px;">` +
-          `<div style="font-size:9.5px;color:#858585;padding:3px 4px;text-transform:uppercase;font-weight:700;">Archivos (${viewedSet.size}/${EXT_SMART_FILES.length} vistos)</div>` +
+          `<div style="font-size:9.5px;color:#858585;padding:3px 4px;text-transform:uppercase;font-weight:700;">PR #${st.ext.selectedPrNumber} · Archivos (${viewedSet.size}/${EXT_SMART_FILES.length})</div>` +
           EXT_SMART_FILES.map((item, idx) => {
             const isV = viewedSet.has(item.path);
             return `<div class="ext-fitem ${idx === fIdx ? 'active' : ''} ${isV ? 'viewed' : ''}" data-sb-fidx="${idx}">` +
@@ -1452,6 +1581,11 @@
             `</div>`;
           }).join('') +
         `</div>`;
+      document.getElementById('ext-sb-back-kanban')?.addEventListener('click', () => {
+        st.ext.sidebarView = 'kanban';
+        st.activeFile = '__ext_board__';
+        renderIDE();
+      });
       circuitPanelEl.querySelectorAll('[data-sb-cmp]').forEach((btn) => {
         btn.addEventListener('click', () => {
           st.ext.compareMode = btn.dataset.sbCmp;
@@ -1616,34 +1750,170 @@
       })
       .join('');
 
+    const onboardingHtml = !st.linear.authenticated
+      ? `<div class="ext-onboarding-bar">` +
+          `<span>◈ ¿Quieres conectar <strong>Linear</strong> para ver el Backlog y autocompletar códigos de tarea?</span>` +
+          `<button type="button" class="ext-btn ext-btn-primary" id="ext-board-linear-btn">Conectar Linear</button>` +
+        `</div>`
+      : '';
+
+    let modalHtml = '';
+    if (st.ext.newPrModal) {
+      const m = st.ext.newPrModal;
+      const acMatches = getLinearBacklogMatches(m.branch || m.title);
+      modalHtml =
+        `<div class="ext-modal-overlay">` +
+          `<div class="ext-modal-card">` +
+            `<div class="ext-modal-hd">` +
+              `<span>Nueva Rama + Pull Request (DX nativo)</span>` +
+              `<button type="button" class="ext-btn" id="ext-modal-close">✕</button>` +
+            `</div>` +
+            `<div style="font-size:9.5px;color:#9da5b4;">Flujo automático: 1. crear rama en <strong>${esc(m.repo)}</strong> → 2. commit inicial → 3. PR borrador ligado</div>` +
+            `<label class="ext-field">Nombre de rama` +
+              `<input type="text" class="ext-input" id="ext-npr-branch" value="${esc(m.branch)}" placeholder="feat/DEV-104-filtro-pagos" />` +
+            `</label>` +
+            `<label class="ext-field">Título del PR borrador` +
+              `<input type="text" class="ext-input" id="ext-npr-title" value="${esc(m.title)}" placeholder="feat/DEV-104: Filtro por estado en pagos" />` +
+            `</label>` +
+            (acMatches.length > 0
+              ? `<div class="ext-ac-list">` +
+                  `<div style="font-size:9px;color:#a371f7;font-weight:700;">◈ Autocompletado Linear Backlog (${esc(st.rootConfig.linear.teamKey)})</div>` +
+                  acMatches.map((it) =>
+                    `<button type="button" class="ext-ac-item" data-ac-issue="${esc(it.id)}">` +
+                      `<span><strong class="ext-linear-code">${esc(it.id)}</strong> · ${esc(it.title)}</span>` +
+                      `<span style="color:#858585;">Insertar</span>` +
+                    `</button>`
+                  ).join('') +
+                `</div>`
+              : '') +
+            `<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:2px;">` +
+              `<button type="button" class="ext-btn" id="ext-modal-cancel">Cancelar</button>` +
+              `<button type="button" class="ext-btn ext-btn-primary" id="ext-modal-submit">Crear rama + PR borrador</button>` +
+            `</div>` +
+          `</div>` +
+        `</div>`;
+    } else if (st.ext.linearModal) {
+      const isConn = Boolean(st.linear.authenticated && st.rootConfig.linear);
+      modalHtml =
+        `<div class="ext-modal-overlay">` +
+          `<div class="ext-modal-card">` +
+            `<div class="ext-modal-hd">` +
+              `<span>◈ Conectar Linear · Personal API Key</span>` +
+              `<button type="button" class="ext-btn" id="ext-linear-close">✕</button>` +
+            `</div>` +
+            `<ol class="ext-steps-list">` +
+              `<li>Abre Linear y ve a <strong>Open Preferences → Security &amp; Access → Personal API keys</strong>.</li>` +
+              `<li>Pulsa <strong>New API key</strong>, escribe un nombre (ej. <code>repos-cli</code>).</li>` +
+              `<li>Selecciona permisos <strong>Full access</strong> y team access <strong>All teams</strong>.</li>` +
+              `<li>Pega la clave aquí o ejecuta <code>repos linear login</code> (se guarda en <code>linear-auth.json</code> con permisos <code>0600</code>).</li>` +
+            `</ol>` +
+            `<div style="font-size:10px;color:${isConn ? '#7ee787' : '#9da5b4'};">` +
+              (isConn
+                ? `✓ Conectado como @${esc(st.linear.userName)} · Proyecto: ${esc(st.rootConfig.linear.teamKey)} / ${esc(st.rootConfig.linear.projectName)} (solo Backlog)`
+                : 'Estado actual: desconectado (modo resiliente: 0 llamadas a Linear).') +
+            `</div>` +
+            `<div style="display:flex;justify-content:flex-end;gap:6px;">` +
+              `<button type="button" class="ext-btn" id="ext-linear-close2">Cerrar</button>` +
+              (isConn
+                ? `<button type="button" class="ext-btn" id="ext-linear-logout-btn">Desconectar (logout)</button>`
+                : `<button type="button" class="ext-btn ext-btn-primary" id="ext-linear-connect-btn">Conectar Demo (DEV)</button>`) +
+            `</div>` +
+          `</div>` +
+        `</div>`;
+    }
+
     codeViewEl.innerHTML =
       `<div class="ext-view">` +
         `<div class="ext-topbar">` +
           `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
             `<strong>Repos DX · PR Kanban</strong>` +
             `<span class="c-tag c-tag-pr">⎇ ${esc(activeBranchName)}</span>` +
+            `<span class="c-tag" style="color:#7ee787;border-color:rgba(63,185,80,0.4);">✓ Source Control sync</span>` +
           `</div>` +
           `<div style="display:flex;gap:5px;flex-wrap:wrap;">` +
+            `<button type="button" class="ext-btn" id="ext-board-refresh" title="Actualizar tablero">↻</button>` +
+            `<button type="button" class="ext-btn" id="ext-board-linear-cfg">◈ Linear</button>` +
             `<button type="button" class="ext-btn ${st.ext.onlyBranch ? 'ext-btn-primary' : ''}" id="ext-only-branch">Solo rama actual</button>` +
-            `<button type="button" class="ext-btn ext-btn-primary" id="ext-jump-ghost">Abrir Visor PR #42 →</button>` +
+            `<button type="button" class="ext-btn ext-btn-primary" id="ext-board-newpr-top">+ PR</button>` +
           `</div>` +
         `</div>` +
+        onboardingHtml +
         `<div class="ext-kanban">${colsHtml}</div>` +
+        modalHtml +
+        renderKittenToastHtml() +
       `</div>`;
 
     document.getElementById('ext-only-branch')?.addEventListener('click', () => {
       st.ext.onlyBranch = !st.ext.onlyBranch;
       renderIDE();
     });
-    document.getElementById('ext-jump-ghost')?.addEventListener('click', () => {
-      st.ext.selectedPrNumber = 42;
-      st.ext.sidebarView = 'review';
-      st.activeFile = '__ext_explorer__';
+    document.getElementById('ext-board-refresh')?.addEventListener('click', () => {
+      st.ext.toast = '✓ Tablero actualizado (6 pts GraphQL / respaldo REST listo).';
       renderIDE();
     });
-    document.getElementById('ext-board-newpr')?.addEventListener('click', () => {
-      openBranchTui('create');
+    const openLinearModal = () => {
+      st.ext.linearModal = true;
+      renderIDE();
+    };
+    document.getElementById('ext-board-linear-cfg')?.addEventListener('click', openLinearModal);
+    document.getElementById('ext-board-linear-btn')?.addEventListener('click', openLinearModal);
+    const openNewPrModal = () => {
+      st.ext.newPrModal = { repo: st.activeRepo || 'frontend-web', base: 'main', branch: '', title: '' };
+      renderIDE();
+    };
+    document.getElementById('ext-board-newpr')?.addEventListener('click', openNewPrModal);
+    document.getElementById('ext-board-newpr-top')?.addEventListener('click', openNewPrModal);
+
+    // Native Nueva Rama + PR modal bindings
+    document.getElementById('ext-modal-close')?.addEventListener('click', () => { st.ext.newPrModal = null; renderIDE(); });
+    document.getElementById('ext-modal-cancel')?.addEventListener('click', () => { st.ext.newPrModal = null; renderIDE(); });
+    document.getElementById('ext-npr-branch')?.addEventListener('input', (ev) => {
+      if (st.ext.newPrModal) st.ext.newPrModal.branch = ev.target.value;
     });
+    document.getElementById('ext-npr-title')?.addEventListener('input', (ev) => {
+      if (st.ext.newPrModal) st.ext.newPrModal.title = ev.target.value;
+    });
+    codeViewEl.querySelectorAll('[data-ac-issue]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = st.linear.backlog.find((b) => b.id === btn.dataset.acIssue);
+        if (it && st.ext.newPrModal) {
+          st.ext.newPrModal.branch = suggestSlugFromLinear(it);
+          st.ext.newPrModal.title = `feat/${it.id}: ${it.title}`;
+          renderIDE();
+        }
+      });
+    });
+    document.getElementById('ext-modal-submit')?.addEventListener('click', () => {
+      if (!st.ext.newPrModal) return;
+      const bName = (st.ext.newPrModal.branch || 'feat/DEV-104').trim();
+      const pTitle = (st.ext.newPrModal.title || bName).trim();
+      st.ext.newPrModal = null;
+      triggerKittenAction(`Creando rama ${bName} + PR borrador...`, () => {
+        const res = performCreateBranch(bName, { title: pTitle });
+        if (res.ok && res.pr) {
+          st.shellLines.push(`<span class="t-green">✓ [VS Code DX] Rama "${esc(res.branch)}" + PR #${res.pr.number} borrador creados.</span>`);
+        }
+      });
+    });
+
+    // Native Linear setup modal bindings
+    document.getElementById('ext-linear-close')?.addEventListener('click', () => { st.ext.linearModal = false; renderIDE(); });
+    document.getElementById('ext-linear-close2')?.addEventListener('click', () => { st.ext.linearModal = false; renderIDE(); });
+    document.getElementById('ext-linear-connect-btn')?.addEventListener('click', () => {
+      st.linear.authenticated = true;
+      st.rootConfig.linear = { teamKey: st.linear.teamKey, teamName: st.linear.teamName, projectName: st.linear.projectName };
+      st.ext.linearModal = false;
+      st.shellLines.push('<span class="t-green">✓ [VS Code DX] Linear conectado (Acme Core · DEV · solo Backlog).</span>');
+      renderAll();
+    });
+    document.getElementById('ext-linear-logout-btn')?.addEventListener('click', () => {
+      st.linear.authenticated = false;
+      st.rootConfig.linear = null;
+      st.ext.linearModal = false;
+      st.shellLines.push('<span class="t-dim">✓ [VS Code DX] Sesión de Linear cerrada (modo resiliente activo).</span>');
+      renderAll();
+    });
+
     codeViewEl.querySelectorAll('[data-ext-open-pr]').forEach((el) => {
       el.addEventListener('click', () => {
         st.ext.selectedPrNumber = Number(el.dataset.extOpenPr) || 42;
@@ -1801,6 +2071,7 @@
           `</div>` +
           ghostPaneHtml +
         `</div>` +
+        renderKittenToastHtml() +
       `</div>`;
 
     document.getElementById('ext-back-board')?.addEventListener('click', () => {
@@ -1815,12 +2086,20 @@
       });
     });
     document.getElementById('ext-pr-approve')?.addEventListener('click', () => {
-      st.ext.toast = `✓ PR #${st.ext.selectedPrNumber} integrado (squash) vía repos pr inbox.`;
-      renderIDE();
+      const prNum = st.ext.selectedPrNumber;
+      triggerKittenAction(`Integrando PR #${prNum} (squash)...`, () => {
+        const pr = st.prs.find((p) => p.number === prNum);
+        if (pr && pr.state === 'OPEN') performIntegratePr(pr);
+        st.ext.toast = `✓ PR #${prNum} integrado (squash) vía repos pr inbox.`;
+      });
     });
     document.getElementById('ext-pr-return')?.addEventListener('click', () => {
-      st.ext.toast = `↩ PR #${st.ext.selectedPrNumber} devuelto con comentario vía repos pr inbox.`;
-      renderIDE();
+      const prNum = st.ext.selectedPrNumber;
+      triggerKittenAction(`Devolviendo PR #${prNum} con comentario...`, () => {
+        const pr = st.prs.find((p) => p.number === prNum);
+        if (pr && pr.state === 'OPEN') performReturnPr(pr, 'Revisar comentarios del Comparador DX.');
+        st.ext.toast = `↩ PR #${prNum} devuelto con comentario vía repos pr inbox.`;
+      });
     });
     document.getElementById('ext-btn-inline')?.addEventListener('click', () => {
       st.ext.pending.push({ path: f.path, line: st.ext.cursorLine });
@@ -1909,6 +2188,7 @@
         label: 'Configuración',
         items: [
           { id: 'config', label: 'Configurar repos y ramas (repos config)', note: 'root + sub-repos por rama' },
+          { id: 'linear', label: 'Linear (Backlog y autocompletado)', note: st.linear.authenticated && st.rootConfig.linear ? `${st.rootConfig.linear.teamKey} · conectado` : 'opcional · sin configurar' },
           { id: 'open', label: 'Abrir workspace en editor', note: st.rootConfig.workspaceFile },
           { id: 'docs', label: 'Generar guía CLI_CONFIG_GUIDE.md', note: 'repos docs' },
         ],
@@ -1946,17 +2226,28 @@
     renderAll();
   }
 
-  function openBranchTui(initialMode = 'switch') {
+  function openBranchTui(initialMode = 'switch', prefill = {}) {
     const curIdx = Math.max(0, st.branches.findIndex((b) => b.current));
     st.tui = {
       kind: 'branch',
       mode: initialMode, // 'switch' | 'delete' | 'create'
       cursor: curIdx,
       filter: '',
-      newName: 'feat/DEV-104',
-      newTitle: 'feat/DEV-104: Filtro por estado en pagos',
-      newBody: 'Agrega filtro por estado y pruebas unitarias.',
+      newName: prefill.name || 'feat/DEV-104',
+      newTitle: prefill.title || 'feat/DEV-104: Filtro por estado en pagos',
+      newBody: prefill.body || 'Agrega filtro por estado y pruebas unitarias.',
       createField: 'name', // 'name' | 'title' | 'body'
+      status: '',
+    };
+    renderAll();
+  }
+
+  function openLinearTui(initialView) {
+    const mode = initialView || (st.linear.authenticated ? 'backlog' : 'login');
+    st.tui = {
+      kind: 'linear',
+      view: mode, // 'login' | 'backlog'
+      cursor: 0,
       status: '',
     };
     renderAll();
@@ -2240,6 +2531,10 @@
         out += `<div class="term-tui-line"><span class="${fName ? 't-bold t-cyan' : 't-dim'}">Rama:</span> ${esc(t.newName)}${fName ? '<span class="term-cursor"></span>' : ''}</div>`;
         out += `<div class="term-tui-line"><span class="${fTitle ? 't-bold t-cyan' : 't-dim'}">Título PR:</span> ${esc(t.newTitle)}${fTitle ? '<span class="term-cursor"></span>' : ''}</div>`;
         out += `<div class="term-tui-line"><span class="${fBody ? 't-bold t-cyan' : 't-dim'}">Descripción:</span> ${esc(t.newBody)}${fBody ? '<span class="term-cursor"></span>' : ''}</div>`;
+        const linMatches = getLinearBacklogMatches(fTitle ? t.newTitle : t.newName).slice(0, 3);
+        if (linMatches.length) {
+          out += `<div class="term-tui-line t-dim">◈ Linear Backlog (clic para autocompletar): ${linMatches.map((it) => `<span class="clickable t-cyan" data-linear-pick="${esc(it.id)}">[${esc(it.id)} ${esc(it.title.slice(0, 22))}]</span>`).join(' ')}</div>`;
+        }
         out += divLine;
         if (t.status) out += `<div class="term-tui-line t-red">${esc(t.status)}</div>`;
         out += `<div class="term-tui-line t-dim">tab campo · enter siguiente/crear rama + PR draft · esc volver</div>`;
@@ -2313,6 +2608,10 @@
         out += `<div class="term-tui-line t-dim">Archivos: ${esc(st.dirtyFiles.map((f) => `${f.status} ${f.file}`).join(', '))}</div>`;
         out += divLine;
         out += `<div class="term-tui-line"><span class="t-bold t-cyan">Mensaje (${esc(prefix)}):</span> ${esc(t.desc)}<span class="term-cursor"></span></div>`;
+        const commitLin = getLinearBacklogMatches(t.desc).slice(0, 3);
+        if (commitLin.length) {
+          out += `<div class="term-tui-line t-dim">◈ Linear Backlog (clic para insertar código): ${commitLin.map((it) => `<span class="clickable t-cyan" data-linear-pick="${esc(it.id)}">[${esc(it.id)}]</span>`).join(' ')}</div>`;
+        }
         out += `<div class="term-tui-line t-dim">escribe descripción · enter continuar a preview · esc cancelar</div>`;
       } else {
         const finalMsg = `${t.selectedType}${st.rootConfig.commitSeparator}${t.desc.trim()}`;
@@ -2325,6 +2624,25 @@
         const c2 = t.confirmChoice === 'cancel' ? '<span class="t-bold t-cyan">❯ [Cancelar]</span>' : '<span class="t-dim">  [Cancelar]</span>';
         out += `<div class="term-tui-line"><span class="clickable" data-act="confirm-yes">${c1}</span>   <span class="clickable" data-act="confirm-no">${c2}</span></div>`;
         out += `<div class="term-tui-line t-dim">←→ elegir · enter confirmar · esc cancelar</div>`;
+      }
+    } else if (t.kind === 'linear') {
+      if (t.view === 'login' || !st.linear.authenticated) {
+        out += `<div class="term-tui-line t-bold t-cyan">repos linear · Conectar Personal API Key (opcional)</div>`;
+        out += `<div class="term-tui-line t-dim">1. En Linear: Open Preferences → Security &amp; Access → Personal API keys</div>`;
+        out += `<div class="term-tui-line t-dim">2. Pulsa "New API key", nombre ej. "repos-cli", permisos: Full access, team access: All teams</div>`;
+        out += `<div class="term-tui-line t-dim">3. Se guarda localmente en linear-auth.json (0600) · Sin sesión no hay llamadas de red.</div>`;
+        out += divLine;
+        out += `<div class="term-tui-line clickable t-bold t-green" data-row="0">❯ [Conectar API Key demo y vincular proyecto DEV · Checkout &amp; Pagos]</div>`;
+        out += `<div class="term-tui-line t-dim">enter conectar demo · esc salir</div>`;
+      } else {
+        out += `<div class="term-tui-line t-bold t-cyan">repos linear · ${esc(st.linear.teamName)} (${esc(st.linear.teamKey)}) · Proyecto: ${esc(st.linear.projectName)} · Backlog (${st.linear.backlog.length})</div>`;
+        st.linear.backlog.forEach((it, idx) => {
+          const sel = idx === t.cursor;
+          out += `<div class="term-tui-line clickable ${sel ? 't-bold t-cyan' : ''}" data-row="${idx}">${sel ? '❯' : ' '} ${esc(pad(it.id, 10))} ${esc(pad(it.title, 38))} <span class="t-dim">${esc(it.priority)}</span></div>`;
+        });
+        out += divLine;
+        if (t.status) out += `<div class="term-tui-line t-green">${esc(t.status)}</div>`;
+        out += `<div class="term-tui-line t-dim">↑↓ mover · enter crear rama + PR desde tarea · x cerrar sesión (logout) · esc salir</div>`;
       }
     } else if (t.kind === 'to') {
       const br = getCurrentBranch();
@@ -2684,6 +3002,22 @@
         }
       });
     });
+    termScreenEl.querySelectorAll('[data-linear-pick]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const it = st.linear.backlog.find((b) => b.id === el.dataset.linearPick);
+        if (!it || !st.tui) return;
+        if (st.tui.kind === 'branch' && st.tui.mode === 'create') {
+          st.tui.newName = suggestSlugFromLinear(it);
+          st.tui.newTitle = `feat/${it.id}: ${it.title}`;
+          renderAll();
+        } else if (st.tui.kind === 'commit' && st.tui.step === 'desc') {
+          if (!st.tui.desc.includes(it.id)) {
+            st.tui.desc = `${it.id} ${st.tui.desc}`.trim();
+          }
+          renderAll();
+        }
+      });
+    });
     termScreenEl.querySelectorAll('[data-openstale]').forEach((el) => {
       el.addEventListener('click', () => {
         if (st.tui && st.tui.kind === 'dashboard') {
@@ -2741,6 +3075,9 @@
           handleTuiKey('Enter');
         } else if (st.tui.kind === 'pr-returned') {
           if (!st.tui.selectedPr) st.tui.cursor = idx;
+          handleTuiKey('Enter');
+        } else if (st.tui.kind === 'linear') {
+          st.tui.cursor = idx;
           handleTuiKey('Enter');
         } else if (st.tui.kind === 'doctor') {
           st.tui.cursor = idx;
@@ -2839,6 +3176,7 @@
       st.shellLines.push(
         '<span class="t-bold t-cyan">repos v2.3.0</span> — Comandos disponibles en el simulador:\n' +
         '  <span class="t-cyan">repos</span>                        Panel multi-repositorio ([Vista] · [Descargar] · [Acciones] por categorías)\n' +
+        '  <span class="t-cyan">repos linear [login|link|backlog|status|logout]</span> Integración opcional con Linear (Backlog + autocompletado)\n' +
         '  <span class="t-cyan">repos branch</span>                 Selector interactivo de ramas (cambiar / borrar / Ctrl+N crear)\n' +
         '  <span class="t-cyan">repos new branch [rama]</span>      Crea rama + PR draft (equivalente a repos branch new)\n' +
         '  <span class="t-cyan">repos delete branch [rama]</span>   Elimina rama en local y origin (equivalente a repos branch delete)\n' +
@@ -2957,10 +3295,89 @@
       if (repo) {
         repo.visible = false;
         st.shellLines.push(`<span class="t-green">✓ Oculto en workspace: ${esc(repo.name)}</span>`);
+        if (!st.repos.some((r) => r.visible) && st.cwd.length > 0) {
+          setCwdSegments([]);
+          st.shellLines.push('<span class="t-cyan">↪ Sin sub-repos visibles: terminal redirigida al repositorio raíz (~/acme-workspace).</span>');
+        }
       } else {
         st.shellLines.push(`<span class="t-red">Repo no encontrado: ${esc(parts[2])}</span>`);
       }
       renderAll();
+      return;
+    }
+    if (sub === 'linear') {
+      const lSub = (parts[2] || '').toLowerCase();
+      if (!lSub) {
+        openLinearTui();
+        return;
+      }
+      if (lSub === 'logout' || lSub === 'logouth') {
+        st.linear.authenticated = false;
+        st.rootConfig.linear = null;
+        st.shellLines.push(
+          hasJson
+            ? `<span class="t-green">${esc(JSON.stringify({ ok: true, data: { loggedOut: true } }, null, 2))}</span>`
+            : '<span class="t-green">✓ Sesión de Linear cerrada (linear-auth.json eliminado). Modo resiliente activo: 0 llamadas de red.</span>'
+        );
+        renderAll();
+        return;
+      }
+      if (lSub === 'login') {
+        st.linear.authenticated = true;
+        st.rootConfig.linear = { teamKey: st.linear.teamKey, teamName: st.linear.teamName, projectName: st.linear.projectName };
+        st.shellLines.push('<span class="t-green">✓ Personal API Key de Linear guardada en linear-auth.json (0600) · Usuario: @dev-lead.</span>');
+        renderAll();
+        return;
+      }
+      if (lSub === 'link') {
+        if (!st.linear.authenticated) {
+          st.shellLines.push('<span class="t-yellow">Primero conecta tu Personal API Key con "repos linear login".</span>');
+        } else {
+          st.rootConfig.linear = { teamKey: st.linear.teamKey, teamName: st.linear.teamName, projectName: st.linear.projectName };
+          st.shellLines.push(`<span class="t-green">✓ Proyecto Linear vinculado en repos.config.json: ${esc(st.linear.teamKey)} · ${esc(st.linear.projectName)}.</span>`);
+        }
+        renderAll();
+        return;
+      }
+      if (lSub === 'status') {
+        const payload = {
+          authenticated: st.linear.authenticated,
+          user: st.linear.authenticated ? st.linear.userName : null,
+          project: st.rootConfig.linear || null,
+          backlogCount: st.linear.authenticated && st.rootConfig.linear ? st.linear.backlog.length : 0,
+        };
+        st.shellLines.push(
+          hasJson
+            ? `<span class="t-green">${esc(JSON.stringify({ ok: true, data: payload }, null, 2))}</span>`
+            : payload.authenticated
+              ? `<span class="t-green">✓ Linear conectado (@${esc(st.linear.userName)})</span> · Proyecto: <span class="t-cyan">${esc(st.linear.teamKey)} / ${esc(st.linear.projectName)}</span> (${payload.backlogCount} tareas en Backlog)`
+              : '<span class="t-dim">Linear no configurado (opcional). Ejecuta "repos linear login" cuando desees activarlo.</span>'
+        );
+        renderAll();
+        return;
+      }
+      if (lSub === 'backlog') {
+        if (!st.linear.authenticated || !st.rootConfig.linear) {
+          st.shellLines.push(
+            hasJson
+              ? `<span class="t-green">${esc(JSON.stringify({ ok: true, data: { configured: false, issues: [] } }, null, 2))}</span>`
+              : '<span class="t-dim">Linear no está conectado. Ejecuta "repos linear login" para consultar tu Backlog.</span>'
+          );
+          renderAll();
+          return;
+        }
+        if (hasJson) {
+          st.shellLines.push(`<span class="t-green">${esc(JSON.stringify({ ok: true, data: { team: st.linear.teamKey, project: st.linear.projectName, issues: st.linear.backlog } }, null, 2))}</span>`);
+        } else {
+          st.shellLines.push(`<span class="t-bold t-cyan">Backlog Linear · ${esc(st.linear.teamKey)} (${esc(st.linear.projectName)})</span>`);
+          st.linear.backlog.forEach((it) => {
+            st.shellLines.push(`  <span class="t-cyan">${esc(pad(it.id, 10))}</span> ${esc(it.title)} <span class="t-dim">[${esc(it.priority)}]</span>`);
+          });
+        }
+        renderAll();
+        return;
+      }
+      openLinearTui();
       return;
     }
     if (sub === 'sync') {
@@ -2975,7 +3392,7 @@
           st.branches.forEach((b) => { b.behind = 0; });
           st.shellLines.push(hasJson
             ? `<span class="t-green">${esc(JSON.stringify({ ok: true, data: { massSync: true, updatedBranches: 2 } }, null, 2))}</span>`
-            : '<span class="t-green">✓ Sync masivo completado: api-gateway (main +2), frontend-web (develop +1).</span>');
+            : '<span class="t-dim">[██████████] 5/5 (100%) Sincronizando todas las ramas...</span>\n<span class="t-green">✓ Sync masivo completado: api-gateway (main +2), frontend-web (develop +1).</span>');
           renderAll();
           return;
         }
@@ -2983,6 +3400,9 @@
         return;
       }
       st.repos.forEach((r) => { r.pendingPull = 0; });
+      if (!hasJson) {
+        st.shellLines.push('<span class="t-dim">[██████████] 5/5 (100%) Sincronizando repos de trabajo...</span>');
+      }
       st.shellLines.push('<span class="t-green">✓ Repos de trabajo sincronizados (fetch --prune + pull --ff-only).</span>');
       renderAll();
       return;
@@ -3364,6 +3784,12 @@
       }
 
       if (key === 'Escape' || key === 'q' || key === 'Q') {
+        const anyVisible = st.repos.some((r) => r.visible);
+        if (!anyVisible && st.cwd.length > 0) {
+          setCwdSegments([]);
+          exitTui('<span class="t-cyan">↪ Sin sub-repos seleccionados: terminal redirigida al repo raíz (~/acme-workspace).</span>');
+          return;
+        }
         exitTui('<span class="t-dim">Saliste del panel de repos. Escribe un comando o usa los botones superiores.</span>');
         return;
       }
@@ -3515,6 +3941,9 @@
             ];
           } else if (act.id === 'config') {
             openConfigTui();
+            return;
+          } else if (act.id === 'linear') {
+            openLinearTui();
             return;
           } else if (act.id === 'open') {
             t.status = `Abriendo ${st.rootConfig.workspaceFile} en ${st.rootConfig.editor}...`;
@@ -3709,6 +4138,44 @@
         setCwdSegments(['frontend-web', ...sel.relPath.split('/').filter(Boolean)]);
         exitTui(`<span class="t-green">✓ Foco de frontend-web (${esc(getCurrentBranch())}): frontend-web/${esc(sel.relPath)}</span>`);
         return;
+      }
+      renderAll();
+      return;
+    }
+
+    // --- Linear Panel ---
+    if (t.kind === 'linear') {
+      if (key === 'Escape' || key === 'q' || key === 'Q') {
+        exitTui();
+        return;
+      }
+      if (t.view === 'login' || !st.linear.authenticated) {
+        if (key === 'Enter') {
+          st.linear.authenticated = true;
+          st.rootConfig.linear = { teamKey: st.linear.teamKey, teamName: st.linear.teamName, projectName: st.linear.projectName };
+          t.view = 'backlog';
+          t.cursor = 0;
+          t.status = '✓ Linear conectado y proyecto DEV vinculado.';
+          renderAll();
+        }
+        return;
+      }
+      if (key === 'ArrowUp') t.cursor = Math.max(0, t.cursor - 1);
+      else if (key === 'ArrowDown') t.cursor = Math.min(Math.max(0, st.linear.backlog.length - 1), t.cursor + 1);
+      else if (key === 'x' || key === 'X') {
+        st.linear.authenticated = false;
+        st.rootConfig.linear = null;
+        t.view = 'login';
+        t.status = '';
+      } else if (key === 'Enter') {
+        const it = st.linear.backlog[t.cursor];
+        if (it) {
+          openBranchTui('create', {
+            name: suggestSlugFromLinear(it),
+            title: `feat/${it.id}: ${it.title}`,
+          });
+          return;
+        }
       }
       renderAll();
       return;
@@ -4178,7 +4645,7 @@
         }
         return;
       }
-      const suggestions = ['repos ', 'repos new branch feat/DEV-104', 'repos delete branch ', 'repos new pr', 'repos branch', 'repos focus', 'repos commit', 'repos to', 'repos review', 'repos inbox', 'repos returned', 'repos pr', 'repos doctor', 'repos config', 'repos sync --all', 'repos list --json', 'repos open '];
+      const suggestions = ['repos ', 'repos linear', 'repos linear backlog', 'repos linear status', 'repos linear logout', 'repos new branch feat/DEV-104', 'repos delete branch ', 'repos new pr', 'repos branch', 'repos focus', 'repos commit', 'repos to', 'repos review', 'repos inbox', 'repos returned', 'repos pr', 'repos doctor', 'repos config', 'repos sync --all', 'repos list --json', 'repos open '];
       const match = suggestions.find((s) => s.startsWith(st.inputBuf) && s !== st.inputBuf);
       if (match) {
         st.inputBuf = match;
@@ -4222,6 +4689,7 @@
   // Quick-launch demo chips
   document.querySelectorAll('#demo-chips .chip').forEach((chip) => {
     chip.addEventListener('click', () => {
+      if (!chip.dataset.run) return;
       st.tui = null;
       st.inputBuf = '';
       runShellCommand(chip.dataset.run);

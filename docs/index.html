@@ -87,9 +87,9 @@
     <!-- Product Launch Announcement Bar -->
     <div class="launch-banner" role="region" aria-label="Novedades de lanzamiento">
       <div class="container launch-banner-inner">
-        <span class="badge-new">NUEVO</span>
+        <span class="badge-new">v2.3.0</span>
         <span class="launch-banner-text">
-          <strong>Lanzamiento repos:</strong> explorador 2 paneles <code>repos copy</code>, auto-limpieza de ramas PR (<code>repos pr br</code>), pestaña <code>[Acciones]</code> por categorías y auto-actualización discreta.
+          <strong>Lanzamiento repos v2.3.0:</strong> integración opcional con <strong>Linear</strong> (<code>repos linear</code>, Backlog contextual + autocompletado de códigos), panel DX unificado de Pull Requests con creación nativa Rama + PR, sync automático de Source Control y barras de carga CLI.
         </span>
         <a href="#novedades" class="launch-banner-link">Explorar novedades →</a>
       </div>
@@ -158,24 +158,36 @@
     <section id="novedades" class="section">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow">Novedades de producto</p>
+          <p class="eyebrow">Novedades de producto · v2.3.0</p>
           <h2>Diseñado como un producto de ingeniería para equipos multi-repositorio.</h2>
           <p>
-            Cuatro nuevas capacidades listas para producción que eliminan la fricción diaria al mover código entre repositorios, limpiar ramas obsoletas y mantener tu CLI siempre al día.
+            Capacidades listas para producción que conectan tu Backlog de Linear, tus ramas, tus Pull Requests y tu VS Code en un flujo único sin fricción.
           </p>
         </div>
 
         <div class="spotlight-grid">
           <article class="spotlight-card">
             <div class="spotlight-top">
-              <span class="badge-new">NUEVO</span>
+              <span class="badge-new">NUEVO v2.3.0</span>
+              <code class="spotlight-cmd">repos linear</code>
+            </div>
+            <h3>Linear Backlog y autocompletado opcional</h3>
+            <p>
+              Conecta tu <strong>Personal API Key</strong> (<code>repos linear login</code>) y vincula el equipo/proyecto en <code>repos.config.json</code>. Consulta solo tareas en <strong>Backlog</strong>, autocompleta códigos (<code>DEV-104</code>) en ramas, PRs y commits, y muestra el Backlog en el panel lateral DX cuando no hay ningún PR abierto. 100% resiliente sin configurar.
+            </p>
+            <button type="button" class="spotlight-cta" data-sim-launch="repos linear">Probar panel Linear →</button>
+          </article>
+
+          <article class="spotlight-card">
+            <div class="spotlight-top">
+              <span class="badge-new">v2.3.0</span>
               <code class="spotlight-cmd">repos-vscode.vsix</code>
             </div>
-            <h3>Extensión oficial de VS Code (3 paneles + Asistente Fantasma)</h3>
+            <h3>Extensión oficial de VS Code DX (2 paneles unificados)</h3>
             <p>
-              Reemplaza Git Graph en workspaces multi-repo: <strong>Circuito de ramas/commits/PRs</strong> en el Explorador, <strong>Tablero Kanban de PRs</strong> en 4 columnas y <strong>Explorador Granular</strong> con ventanas fantasma, detección de infraestructura y comentarios pregenerados. Se instala y auto-actualiza sola con <code>repos</code>.
+              <strong>Circuito</strong> de ramas/commits/PRs y panel único de <strong>Pull Requests</strong> que muestra Kanban + Backlog Linear cuando exploras, y se transforma en <strong>Comparador Fantasma</strong> al abrir un PR. Incluye modal nativo <strong>Nueva Rama + PR</strong>, gatito de progreso al integrar, vista de cuota GitHub API y sincronización automática de Source Control.
             </p>
-            <button type="button" class="spotlight-cta" data-ext-launch="explorer">Probar Asistente Fantasma →</button>
+            <button type="button" class="spotlight-cta" data-ext-launch="board">Probar Kanban + Linear →</button>
           </article>
 
           <article class="spotlight-card">
@@ -204,24 +216,24 @@
 
           <article class="spotlight-card">
             <div class="spotlight-top">
-              <span class="badge-new">NUEVO</span>
+              <span class="badge-new">MEJORADO</span>
               <code class="spotlight-cmd">repos · [Acciones]</code>
             </div>
-            <h3>Menú de acciones dividido en sub-pestañas</h3>
+            <h3>Sub-pestañas, barras de carga y regreso automático a raíz</h3>
             <p>
-              La pestaña <code>[Acciones]</code> se organiza ahora en <strong>1:Sincronización</strong>, <strong>2:Actualizar/Instalar</strong>, <strong>3:Configuración</strong> y <strong>4:Repo</strong>, con navegación continua mediante <code>←</code>/<code>→</code> o salto directo con teclas <code>1</code>–<code>4</code>.
+              <code>[Acciones]</code> se organiza en <strong>Sincronización</strong>, <strong>Actualizar/Instalar</strong>, <strong>Configuración</strong> (incluye Linear) y <strong>Repo</strong>. Los comandos largos muestran barras de progreso en TTY (silenciosas en <code>--json</code>) y salir sin sub-repos visibles redirige tu terminal al repo raíz en Linux, macOS y Windows.
             </p>
             <button type="button" class="spotlight-cta" data-sim-launch="repos">Abrir panel en simulador →</button>
           </article>
 
           <article class="spotlight-card">
             <div class="spotlight-top">
-              <span class="badge-new">NUEVO</span>
+              <span class="badge-new">AUTO</span>
               <code class="spotlight-cmd">repos upgrade</code>
             </div>
-            <h3>Auto-actualización discreta en segundo plano</h3>
+            <h3>Auto-actualización discreta (CLI + extensión)</h3>
             <p>
-              Comprueba silenciosamente GitHub Releases cada 6 horas sin bloquear la terminal ni alterar salidas <code>--json</code>, valida cabeceras ELF/PE y reemplaza el binario o paquete npm de forma atómica con un aviso discreto único.
+              Comprueba silenciosamente GitHub Releases cada 6 horas sin bloquear la terminal ni alterar salidas <code>--json</code>, valida cabeceras ELF/PE, reemplaza el binario de forma atómica y sincroniza <code>repos-vscode.vsix</code> en tus perfiles de editor.
             </p>
             <button type="button" class="spotlight-cta" data-sim-launch="repos upgrade --check">Probar comprobación →</button>
           </article>
@@ -443,6 +455,8 @@ bun run install:bin</code></pre>
           <span class="demo-toolbar-label">Probar comando:</span>
           <div class="demo-chips" id="demo-chips">
             <button class="chip" data-run="repos">repos</button>
+            <button class="chip chip-accent" data-run="repos linear">repos linear</button>
+            <button class="chip" data-run="repos linear backlog">linear backlog</button>
             <button class="chip" data-run="repos branch">repos branch</button>
             <button class="chip chip-accent" data-run="repos new branch feat/DEV-104">new branch DEV-104</button>
             <button class="chip" data-run="repos delete branch">delete branch</button>
@@ -456,8 +470,8 @@ bun run install:bin</code></pre>
             <button class="chip" data-run="repos pr br">repos pr br</button>
             <button class="chip" data-run="repos upgrade --check">repos upgrade</button>
             <button class="chip chip-accent" data-ext-launch="circuit">VS Code DX: Circuito</button>
-            <button class="chip chip-accent" data-ext-launch="board">VS Code DX: PR Kanban</button>
-            <button class="chip chip-accent" data-ext-launch="explorer">VS Code DX: Visor/Comparador</button>
+            <button class="chip chip-accent" data-ext-launch="board">VS Code DX: PR + Linear</button>
+            <button class="chip chip-accent" data-ext-launch="explorer">VS Code DX: Comparador PR</button>
             <button class="chip" data-run="repos doctor">repos doctor</button>
             <button class="chip" data-run="repos config">repos config</button>
             <button class="chip chip-muted" data-run="repos list --json">list --json</button>
@@ -500,17 +514,11 @@ bun run install:bin</code></pre>
                 </svg>
                 <span class="act-badge" id="act-changes-badge">2</span>
               </button>
-              <button type="button" class="act-icon" data-act-view="kanban" title="Repos DX · PR Kanban">
+              <button type="button" class="act-icon" data-act-view="kanban" title="Repos DX · Pull Requests (Kanban, Backlog Linear y Comparador unificados)">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" /><line x1="15" y1="4" x2="15" y2="20" />
                 </svg>
                 <span class="act-badge act-badge-amber" id="act-pr-badge">3</span>
-              </button>
-              <button type="button" class="act-icon" data-act-view="review" title="Repos DX · Visor y Comparador PR con Guía">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="16" rx="2" /><line x1="12" y1="4" x2="12" y2="20" />
-                  <line x1="6" y1="9" x2="9.5" y2="9" /><line x1="14.5" y1="9" x2="18" y2="9" /><line x1="16.25" y1="7.25" x2="16.25" y2="10.75" />
-                </svg>
               </button>
             </div>
 
@@ -642,7 +650,7 @@ bun run install:bin</code></pre>
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
-              <p>Abre un panel TUI compacto con 3 pestañas navegables con <code>←</code>/<code>→</code>: <strong>[Vista]</strong> (visibilidad con <code>Espacio</code>, abrir workspace con <code>o</code>, situar terminal en el repo/focus con <code>t</code>, bandeja de PRs con <code>p</code> y filtro con <code>/</code>), <strong>[Descargar]</strong> (selección y clonado ejecutando <code>auto-repo.json</code>) y <strong>[Acciones]</strong> dividido en sub-pestañas por categoría (<code>1:Sincronización</code> · <code>2:Actualizar/Instalar</code> · <code>3:Configuración</code> · <code>4:Repo</code>). Al iniciar también escanea en segundo plano ramas locales sin remoto con PR cerrado/merged y ofrece limpiarlas.</p>
+              <p>Abre un panel TUI compacto con 3 pestañas navegables con <code>←</code>/<code>→</code>: <strong>[Vista]</strong> (visibilidad con <code>Espacio</code>, abrir workspace con <code>o</code>, situar terminal en el repo/focus con <code>t</code>, bandeja de PRs con <code>p</code> y filtro con <code>/</code>), <strong>[Descargar]</strong> (selección y clonado ejecutando <code>auto-repo.json</code>) y <strong>[Acciones]</strong> dividido en sub-pestañas por categoría (<code>1:Sincronización</code> · <code>2:Actualizar/Instalar</code> · <code>3:Configuración</code> —incluye <code>Linear</code>— · <code>4:Repo</code>). Al salir del panel (<code>q</code>/<code>Esc</code>) o tras <code>repos hide</code> sin sub-repos visibles, redirige automáticamente tu terminal al <strong>repositorio raíz</strong> en Linux, macOS y Windows. Las operaciones largas muestran barras de progreso animadas en TTY (estrictamente silenciosas en <code>--json</code> o sin TTY).</p>
               <pre class="doc-code"><code>repos                          # Panel interactivo principal
 repos list --json              # Listado estructurado con Nr, ↑, ↓ y focus
 repos select --add api-gateway # Clonar y agregar repo de trabajo sin TTY
@@ -683,7 +691,7 @@ repos sync --all --accept --json # Modo sin TTY (confirmación explícita)</code
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
-              <p>En TUI permite alternar entre cambiar y borrar ramas (<code>Tab</code>), crear una rama nueva (<code>Ctrl+N</code>), abrir <code>focus</code> (<code>Ctrl+F</code>) y hacer fetch (<code>Ctrl+R</code>). Usa los atajos <code>repos new branch</code> y <code>repos delete branch</code> (o sus equivalentes <code>repos branch new</code> / <code>delete</code>). Al crear una rama genera un commit inicial vacío, publica con <code>push -u</code> y abre un PR en borrador. Protege automáticamente las ramas en <code>protectedBranches</code>.</p>
+              <p>En TUI permite alternar entre cambiar y borrar ramas (<code>Tab</code>), crear una rama nueva (<code>Ctrl+N</code>), abrir <code>focus</code> (<code>Ctrl+F</code>) y hacer fetch (<code>Ctrl+R</code>). Usa los atajos <code>repos new branch</code> y <code>repos delete branch</code> (o sus equivalentes <code>repos branch new</code> / <code>delete</code>). Si conectaste <strong>Linear</strong>, ofrece autocompletado en vivo de códigos de tareas en <strong>Backlog</strong> (<code>DEV-104</code>) para el nombre de rama y el título del PR. Al crear una rama genera un commit inicial vacío, publica con <code>push -u</code> y abre un PR en borrador. Protege automáticamente las ramas en <code>protectedBranches</code>.</p>
               <pre class="doc-code"><code>repos branch                                      # Selector interactivo
 repos new branch feat/DEV-104                     # Crea rama + PR borrador (o sin nombre abre TUI)
 repos delete branch feat/vieja -y                 # Borra rama en local y origin (o sin nombre abre TUI)
@@ -702,7 +710,7 @@ repos branch list --json                          # Ramas locales y remotas con 
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
-              <p>En un solo flujo: <strong>1)</strong> ejecuta auto-pull de la rama origen (con auto-stash y asistente interactivo o <code>--on-conflict</code> si hay conflictos) más <code>commands_down</code>; <strong>2)</strong> des-stagea archivos de <code>ignoreFiles</code>, bloquea secretos (<code>.env</code>, <code>*.pem</code>, llaves SSH) y aplica <code>focusGuard</code> (<code>off</code>/<code>warn</code>/<code>block</code>); <strong>3)</strong> normaliza el mensaje según <code>commit.separator</code> y <code>commit.types</code>; <strong>4)</strong> corre <code>commands_commit</code>, hace commit/push y marca el PR como <em>ready</em>.</p>
+              <p>En un solo flujo: <strong>1)</strong> ejecuta auto-pull de la rama origen (con auto-stash y asistente interactivo o <code>--on-conflict</code> si hay conflictos) más <code>commands_down</code>; <strong>2)</strong> des-stagea archivos de <code>ignoreFiles</code>, bloquea secretos (<code>.env</code>, <code>*.pem</code>, llaves SSH) y aplica <code>focusGuard</code> (<code>off</code>/<code>warn</code>/<code>block</code>); <strong>3)</strong> normaliza el mensaje según <code>commit.separator</code> y <code>commit.types</code> (con autocompletado de códigos de tareas de <strong>Linear Backlog</strong> si está conectado); <strong>4)</strong> corre <code>commands_commit</code>, hace commit/push y marca el PR como <em>ready</em>.</p>
               <pre class="doc-code"><code>repos commit                                      # Asistente interactivo con preview
 repos commit -m "feat/agrega filtro"              # Directo (normaliza feat: → feat/)
 repos commit --type fix -m "corrige timeout" --on-conflict abort --json
@@ -796,14 +804,34 @@ repos returned --resume 42 --comment "Tests agregados"       # Atajo de repos pr
           <details class="doc-card">
             <summary class="doc-summary">
               <div class="doc-summary-main">
-                <span class="doc-cmd">VS Code · repos-vscode.vsix</span>
-                <h4>Extensión oficial de VS Code DX integrada</h4>
-                <p>Circuito de ramas multi-workspace, panel unificado de Pull Requests (Kanban + Comparador + creación nativa rama+PR) y sincronización automática con Source Control.</p>
+                <span class="doc-cmd">repos linear · login · link · backlog · logout</span>
+                <h4>Integración opcional con Linear (Backlog + autocompletado)</h4>
+                <p>Conecta tu Personal API Key, vincula un equipo/proyecto al repo raíz, consulta solo el Backlog y autocompleta códigos de tarea en CLI y VS Code DX.</p>
               </div>
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
-              <p>Se instala y auto-actualiza automáticamente junto a <code>repos</code> en VS Code, Cursor, Windsurf, Antigravity y VSCodium (desactivable con <code>--no-vscode</code> o <code>REPOS_NO_VSCODE=1</code>). Cuenta con <strong>2 secciones unificadas en la Activity Bar</strong> (diseño nativo VS Code DX, sincronizadas en tiempo real con la consola al pulsar <code>t</code>, con pestaña central única garantizada y sincronización automática de <strong>Source Control</strong> vía API de <code>vscode.git</code>): <strong>1) Repos DX · Circuito</strong> con barra compacta de 2 filas, drawers plegables de acciones agrupadas (<code>⚡</code>) y filtros (<code>⌕</code>), grafo SVG de pistas y badges <code>+N nuevos</code> / <code>⚙ infra</code>; y <strong>2) Repos DX · Pull Requests</strong> que abre el Tablero Kanban en 4 columnas (<code>Borradores</code>, <code>En proceso</code>, <code>En revisión</code>, <code>Asignados a mí</code>), modal DX nativo de creación <strong>Nueva Rama + PR borrador</strong>, vista dedicada de límite de API de GitHub con contador en vivo, indicador flotante no bloqueante al integrar PRs, y transforma automáticamente la barra lateral en el <strong>Comparador PR</strong> (commits, archivos <code>Visto ✓</code>, <strong>◎ Guía Fantasma</strong>, <strong>⇄ Lado a Lado</strong> y guía inline/hover dentro de <code>vscode.diff</code>).</p>
+              <p>Completamente opcional y <strong>100% resiliente</strong>: si nunca inicias sesión ni vinculas un proyecto, <code>repos</code> no realiza llamadas de red ni cambia su comportamiento actual. Al conectar una <strong>Personal API Key</strong> (<em>Preferences → Security &amp; Access → Personal API keys → New API key → Full access → All teams</em>, guardada localmente en <code>linear-auth.json</code> con permisos <code>0600</code> o vía <code>LINEAR_API_KEY</code>) y vincular un equipo/proyecto en <code>repos.config.json</code>, consulta únicamente tareas en estado <strong>Backlog</strong> (caché local de 2 min) para evitar duplicar el Kanban de PRs y habilita autocompletado de códigos en creación de ramas, PRs, commits y el panel lateral DX de VS Code.</p>
+              <pre class="doc-code"><code>repos linear                                         # Panel TUI: login, vincular proyecto o navegar Backlog
+repos linear login                                   # Guardar Personal API Key con instrucciones guiadas
+repos linear link                                    # Vincular equipo/proyecto de Linear en repos.config.json
+repos linear backlog [--json]                        # Listar tareas en Backlog del proyecto vinculado
+repos linear status [--json]                         # Verificar sesión y proyecto vinculado
+repos linear logout                                  # Cerrar sesión y borrar API Key local (alias: logouth)</code></pre>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary-main">
+                <span class="doc-cmd">VS Code · repos-vscode.vsix</span>
+                <h4>Extensión oficial de VS Code DX integrada</h4>
+                <p>Circuito de ramas multi-workspace, panel unificado de Pull Requests (Kanban + Backlog Linear + Comparador + creación nativa rama+PR) y sincronización automática con Source Control.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>Se instala y auto-actualiza automáticamente junto a <code>repos</code> en VS Code, Cursor, Windsurf, Antigravity y VSCodium (desactivable con <code>--no-vscode</code> o <code>REPOS_NO_VSCODE=1</code>). Cuenta con <strong>2 secciones unificadas en la Activity Bar</strong> (diseño nativo VS Code DX, sincronizadas en tiempo real con la consola al pulsar <code>t</code>, con pestaña central única garantizada y sincronización automática de <strong>Source Control</strong> vía API de <code>vscode.git</code>): <strong>1) Repos DX · Circuito</strong> con barra compacta de 2 filas, drawers plegables de acciones agrupadas (<code>⚡</code>) y filtros (<code>⌕</code>), grafo SVG de pistas y badges <code>+N nuevos</code> / <code>⚙ infra</code>; y <strong>2) Repos DX · Pull Requests</strong> que muestra el resumen Kanban y —cuando no hay ningún PR seleccionado— aprovecha el espacio lateral para listar el <strong>Backlog de Linear</strong> con buscador y creación en 1 clic; al abrir cualquier PR, el panel lateral se transforma automáticamente en el <strong>Comparador PR</strong> (commits, archivos <code>Visto ✓</code>, <strong>◎ Guía Fantasma</strong>, <strong>⇄ Lado a Lado</strong> y guía inline en <code>vscode.diff</code>). En el centro ofrece Tablero Kanban en 4 columnas, modal DX nativo <strong>Nueva Rama + PR borrador</strong> con autocompletado Linear, notificación inicial y modal de onboarding para conectar Linear (<code>repos.connectLinear</code>), vista dedicada de cuota de API de GitHub con contador en vivo e indicador flotante animado no bloqueante al integrar PRs.</p>
               <pre class="doc-code"><code>bun run build:vscode                                    # Compila y empaqueta dist/repos-vscode.vsix
 code --install-extension dist/repos-vscode.vsix --force  # Instalación manual inmediata</code></pre>
             </div>
@@ -915,7 +943,12 @@ repos init auto · repos init auto-repo · repos docs</code></pre>
                   <tr>
                     <td><code>repos.config.json</code></td>
                     <td>Raíz del padre</td>
-                    <td>Org, workspace, editor, <code>focusGuard</code>, ramas protegidas, <code>ignoreFiles</code> y reglas de commit.</td>
+                    <td>Org, workspace, editor, <code>editorProfile</code>, <code>focusGuard</code>, ramas protegidas, <code>ignoreFiles</code>, reglas de commit y proyecto <code>linear</code> opcional.</td>
+                  </tr>
+                  <tr>
+                    <td><code>linear-auth.json</code></td>
+                    <td>Datos locales (<code>0600</code>)</td>
+                    <td>Personal API Key opcional de Linear (fuera de Git, reemplazable por <code>LINEAR_API_KEY</code>).</td>
                   </tr>
                   <tr>
                     <td><code>.repos.json</code></td>
@@ -1001,6 +1034,11 @@ repos init auto · repos init auto-repo · repos docs</code></pre>
               </tr>
             </thead>
             <tbody>
+              <tr>
+                <td><strong>Vincular tareas de Linear a ramas, PRs y commits</strong></td>
+                <td class="compare-old">Cambiar de pestaña al navegador, copiar manualmente códigos de ticket y nombrar ramas/PRs a mano.</td>
+                <td class="compare-new"><code>repos linear</code> + Backlog contextual en VS Code DX y autocompletado en vivo en CLI y modal <code>Nueva Rama + PR</code>.</td>
+              </tr>
               <tr>
                 <td><strong>Mover archivos a otro repo o rama</strong></td>
                 <td class="compare-old">Cambiar de rama, copiar a mano, hacer stash, commitear y subir en dos carpetas.</td>

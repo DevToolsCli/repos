@@ -2651,6 +2651,226 @@ code {
 
 .ext-s-chip:hover { border-color: #479ef5; background: #2f3339; }
 
+.ext-sb-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 5px 6px 2px;
+}
+
+.ext-sb-kpi {
+  background: #252526;
+  border: 1px solid #35383f;
+  border-radius: 4px;
+  padding: 4px 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: #cccccc;
+}
+
+.ext-sb-kpi strong {
+  font-family: var(--font-mono);
+  color: #58a6ff;
+  font-size: 11px;
+}
+
+.ext-sb-kpi.mine strong { color: #e3b341; }
+
+.ext-linear-box {
+  margin: 4px 6px 6px;
+  border: 1px solid #35383f;
+  border-radius: 4px;
+  background: #1f2023;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+}
+
+.ext-linear-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #a371f7;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ext-linear-item {
+  background: #252526;
+  border: 1px solid #35383f;
+  border-radius: 3px;
+  padding: 4px 5px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ext-linear-item:hover {
+  border-color: #a371f7;
+  background: #2a2b30;
+}
+
+.ext-linear-code {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #c9a7ff;
+}
+
+.ext-linear-title {
+  font-size: 10px;
+  color: #d4d4d4;
+  line-height: 1.25;
+}
+
+.ext-view {
+  position: relative;
+}
+
+.ext-modal-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 16, 18, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  z-index: 6;
+}
+
+.ext-modal-card {
+  width: 100%;
+  max-width: 440px;
+  background: #252526;
+  border: 1px solid #454950;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: #d4d4d4;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.ext-modal-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ext-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: #9da5b4;
+}
+
+.ext-input {
+  width: 100%;
+  background: #1b1b1b;
+  border: 1px solid #454950;
+  border-radius: 4px;
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 4px 7px;
+}
+
+.ext-input:focus {
+  outline: none;
+  border-color: #479ef5;
+}
+
+.ext-ac-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: #1e1e1e;
+  border: 1px solid #3c3f46;
+  border-radius: 4px;
+  padding: 4px;
+}
+
+.ext-ac-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #252526;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 3px 6px;
+  color: #d4d4d4;
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ext-ac-item:hover {
+  border-color: #a371f7;
+  background: #2b2d34;
+}
+
+.ext-steps-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 10px;
+  line-height: 1.45;
+  color: #cccccc;
+}
+
+.ext-kitten-toast {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #22252b;
+  border: 1px solid #479ef5;
+  border-radius: 6px;
+  padding: 6px 10px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  font-size: 10.5px;
+  color: #e6edf3;
+}
+
+.ext-kitten-bob {
+  animation: extKittenBob 0.75s ease-in-out infinite alternate;
+}
+
+@keyframes extKittenBob {
+  from { transform: translateY(0px); }
+  to { transform: translateY(-2.5px); }
+}
+
+.ext-onboarding-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: rgba(163, 113, 247, 0.12);
+  border: 1px solid rgba(163, 113, 247, 0.42);
+  border-radius: 4px;
+  font-size: 10px;
+  color: #e2d5ff;
+}
+
 @media (max-width: 980px) {
   .ext-kanban { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
   .ext-exp-body { grid-template-columns: 140px minmax(0, 1fr); }
