@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Box, Text, useInput, useStdout } from 'ink';
+import { renderProgressBarLine } from '../core/progress.ts';
 
 export function useViewport(reservedRows = 5): { cols: number; rows: number; listRows: number } {
   const { stdout } = useStdout();
@@ -43,6 +44,50 @@ export const HeaderBar: React.FC<{ title: string; meta?: string; color?: string 
         {trunc(text, cols)}
       </Text>
     </Box>
+  );
+};
+
+export interface ProgressBarProps {
+  label: string;
+  current?: number;
+  total?: number;
+  detail?: string;
+  color?: string;
+  width?: number;
+}
+
+export const ProgressBar: React.FC<ProgressBarProps> = ({
+  label,
+  current,
+  total,
+  detail,
+  color = 'cyan',
+  width,
+}) => {
+  const { cols } = useViewport();
+  const [frame, setFrame] = useState(0);
+  const [startedAt] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setFrame((f) => f + 1), 85);
+    return () => clearInterval(t);
+  }, []);
+
+  const line = renderProgressBarLine({
+    label,
+    current,
+    total,
+    frame,
+    elapsedSec: (Date.now() - startedAt) / 1000,
+    detail,
+    width: width ?? (cols < 56 ? 10 : 18),
+    maxCols: cols,
+  });
+
+  return (
+    <Text color={color} wrap="truncate">
+      {line}
+    </Text>
   );
 };
 

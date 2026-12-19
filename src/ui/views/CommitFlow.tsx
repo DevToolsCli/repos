@@ -14,7 +14,7 @@ import {
 } from '../../core/branch.ts';
 import { openInEditor } from '../../core/exec.ts';
 import { WorkspaceContext } from '../../core/types.ts';
-import { CompactConfirm, Divider, FooterBar, HeaderBar, InlineInput, sliceWindow, trunc, useViewport } from '../components.tsx';
+import { CompactConfirm, Divider, FooterBar, HeaderBar, InlineInput, ProgressBar, sliceWindow, trunc, useViewport } from '../components.tsx';
 
 export const ConflictResolverView: React.FC<{
   ctx: WorkspaceContext;
@@ -302,9 +302,9 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
     return (
       <Box flexDirection="column">
         <HeaderBar title={`repos commit · ${repoName} (${branch})`} />
-        <Text color="cyan">
-          ⏳ {step === 'pulling' ? 'Sincronizando rama base (auto-pull)...' : 'Ejecutando hooks, commit y push...'}
-        </Text>
+        <ProgressBar
+          label={step === 'pulling' ? 'Sincronizando rama base (auto-pull)' : 'Ejecutando hooks, commit y push'}
+        />
       </Box>
     );
   }

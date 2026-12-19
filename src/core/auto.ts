@@ -318,6 +318,7 @@ export function initRootWorkspace(opts: InitRootOptions): InitRootResult {
     const ws = {
       folders: [{ name: folderName, path: '.' }],
       settings: {
+        'git.openRepositoryInParentFolders': 'always',
         'files.exclude': Object.fromEntries(existingSubRepos.map((n) => [n, true])),
       },
     };

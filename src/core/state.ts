@@ -263,6 +263,11 @@ export function updateWorkspace(
   }
 
   const settings: Record<string, unknown> = { ...(ws.settings || {}) };
+  // Allow VS Code's built-in Source Control (`vscode.git`) to automatically discover the parent
+  // `.git` repository when `repos focus` opens a nested subfolder (e.g. `frontend-web/packages/page-login`).
+  if (settings['git.openRepositoryInParentFolders'] === undefined) {
+    settings['git.openRepositoryInParentFolders'] = 'always';
+  }
   if (ctx.mode === 'root') {
     const prevEx =
       settings['files.exclude'] && typeof settings['files.exclude'] === 'object'

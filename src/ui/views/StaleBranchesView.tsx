@@ -9,7 +9,7 @@ import {
   StaleBranchCandidate,
 } from '../../core/staleBranches.ts';
 import { WorkspaceContext } from '../../core/types.ts';
-import { Divider, FooterBar, HeaderBar, sliceWindow, trunc, useViewport } from '../components.tsx';
+import { Divider, FooterBar, HeaderBar, ProgressBar, sliceWindow, trunc, useViewport } from '../components.tsx';
 
 export type StaleFilterMode = 'all' | 'pr' | 'no-pr';
 
@@ -297,7 +297,7 @@ export const StaleBranchesView: React.FC<StaleBranchesViewProps> = ({
       ) : null}
 
       {loading ? (
-        <Text color="cyan">  ⏳ Escaneando ramas locales sin remoto y estado de PRs...</Text>
+        <ProgressBar label="Escaneando ramas locales sin remoto y estado de PRs" />
       ) : filtered.length === 0 ? (
         <Text color="green">
           {candidates.length === 0

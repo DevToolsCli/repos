@@ -21,7 +21,7 @@ import { consumeSelfUpdateNotice, runSelfUpdate } from '../../core/selfUpdate.ts
 import { scanStaleBranchesAcrossWorkspaceAsync, StaleBranchCandidate } from '../../core/staleBranches.ts';
 import { applyIgnore, ensureInitializedState, listLocalRepos, setRepoVisible, updateWorkspace } from '../../core/state.ts';
 import { WorkspaceContext } from '../../core/types.ts';
-import { CompactConfirm, Divider, FooterBar, HeaderBar, sliceWindow, trunc, useViewport } from '../components.tsx';
+import { CompactConfirm, Divider, FooterBar, HeaderBar, ProgressBar, sliceWindow, trunc, useViewport } from '../components.tsx';
 import { StaleBranchesView } from './StaleBranchesView.tsx';
 
 export type DashboardExitAction =
@@ -167,6 +167,7 @@ export const RepoDashboard: React.FC<{
   // Shared overlays (busy progress + scrollable result log + clean targets)
   const [status, setStatus] = useState(() => consumeSelfUpdateNotice() || '');
   const [busyTitle, setBusyTitle] = useState('');
+  const [busyProgress, setBusyProgress] = useState<{ current: number; total: number; detail?: string } | null>(null);
   const [logTitle, setLogTitle] = useState('');
   const [logLines, setLogLines] = useState<string[]>([]);
   const [logScroll, setLogScroll] = useState(0);
@@ -264,17 +265,23 @@ export const RepoDashboard: React.FC<{
   };
 
   const runSync = async () => {
+    const total = rows.filter((r) => r.downloaded).length;
     setBusyTitle('Sincronizando repos de trabajo...');
+    setBusyProgress(total > 0 ? { current: 0, total } : null);
     setLogLines([]);
     setOverlay('busy');
     const lines: string[] = [];
+    let done = 0;
     const results = await syncWorkRepos(ctx, {
       onResult: (r) => {
+        done++;
         const icon = r.kind === 'ok' ? '✓' : r.kind === 'info' ? 'ℹ' : r.kind === 'skip' ? '•' : '✖';
         lines.push(`${icon} ${r.name.padEnd(22)} ${r.message}`);
         setLogLines([...lines]);
+        if (total > 0) setBusyProgress({ current: done, total, detail: r.name });
       },
     });
+    setBusyProgress(null);
     reloadRows();
     const ok = results.filter((r) => r.kind === 'ok').length;
     const skip = results.filter((r) => r.kind === 'skip').length;
@@ -283,12 +290,16 @@ export const RepoDashboard: React.FC<{
   };
 
   const runMassSync = async () => {
+    const total = rows.filter((r) => r.downloaded).length;
     setBusyTitle('Sync masivo · actualizando todas las ramas...');
+    setBusyProgress(total > 0 ? { current: 0, total } : null);
     setLogLines([]);
     setOverlay('busy');
     const lines: string[] = [];
+    let done = 0;
     const results = await syncAllBranchesAcrossRepos(ctx, {
       onRepoDone: (r) => {
+        done++;
         if (!r.fetchOk) {
           lines.push(`✖ ${r.repo}: ${r.error || 'fallo fetch'}`);
         } else {
@@ -304,8 +315,10 @@ export const RepoDashboard: React.FC<{
           }
         }
         setLogLines([...lines]);
+        if (total > 0) setBusyProgress({ current: done, total, detail: r.repo });
       },
     });
+    setBusyProgress(null);
     reloadRows();
     let updTotal = 0;
     for (const r of results) updTotal += r.branches.filter((b) => b.kind === 'updated').length;
@@ -314,6 +327,7 @@ export const RepoDashboard: React.FC<{
 
   const runCloudUpdate = async () => {
     setBusyTitle(`Actualizando catálogo de ${ctx.config.org}...`);
+    setBusyProgress(null);
     setLogLines([]);
     setOverlay('busy');
     const res = await updateCloudRegistryAsync(ctx);
@@ -324,6 +338,7 @@ export const RepoDashboard: React.FC<{
 
   const triggerClean = async () => {
     setBusyTitle('Verificando carpetas locales para limpiar...');
+    setBusyProgress(null);
     setLogLines([]);
     setOverlay('busy');
     const cloud = ctx.config.org
@@ -371,6 +386,7 @@ export const RepoDashboard: React.FC<{
         return;
       case 'upgrade': {
         setBusyTitle('Comprobando actualizaciones de repos...');
+        setBusyProgress(null);
         setLogLines([]);
         setOverlay('busy');
         const res = await runSelfUpdate({ silent: false });
@@ -459,14 +475,22 @@ export const RepoDashboard: React.FC<{
 
   const applySelection = async () => {
     const chosen = selectItems.filter((i) => i.checked).map((i) => i.name);
+    const toCloneCount = selectItems.filter((i) => i.checked && !i.local).length;
     setBusyTitle(`Aplicando selección (${chosen.length} repo(s))...`);
+    setBusyProgress(toCloneCount > 0 ? { current: 0, total: toCloneCount } : null);
     setLogLines([]);
     setOverlay('busy');
     const lines: string[] = [];
+    let clonedDone = 0;
     const res = await applyRepoSelectionAsync(ctx, chosen, (line) => {
       lines.push(line);
       setLogLines([...lines]);
+      if (toCloneCount > 0) {
+        if (line.startsWith('✓') || line.startsWith('✖')) clonedDone++;
+        setBusyProgress({ current: Math.min(clonedDone, toCloneCount), total: toCloneCount, detail: line.replace(/^[→✓✖•⚠]\s*/, '') });
+      }
     });
+    setBusyProgress(null);
     reloadRows();
     setCatalogLoaded(false);
     if (res.removed.length) lines.push(`• Quitados de trabajo (siguen en disco): ${res.removed.join(', ')}`);
@@ -718,15 +742,19 @@ export const RepoDashboard: React.FC<{
 
   // ---------- OVERLAYS ----------
   if (overlay === 'busy') {
-    const tail = logLines.slice(-Math.max(3, listRows));
+    const tail = logLines.slice(-Math.max(3, listRows - 1));
     return (
       <Box flexDirection="column">
-        <HeaderBar title={`⏳ ${busyTitle}`} color="cyan" />
-        {tail.length === 0 ? (
-          <Text dimColor>  Procesando...</Text>
-        ) : (
-          tail.map((l, i) => <Text key={i}>{trunc(`  ${l}`, cols)}</Text>)
-        )}
+        <HeaderBar title={busyTitle} color="cyan" />
+        <ProgressBar
+          label={busyProgress ? 'Progreso' : 'Trabajando'}
+          current={busyProgress?.current}
+          total={busyProgress?.total}
+          detail={busyProgress?.detail}
+        />
+        {tail.map((l, i) => (
+          <Text key={i}>{trunc(`  ${l}`, cols)}</Text>
+        ))}
       </Box>
     );
   }
@@ -923,7 +951,7 @@ export const RepoDashboard: React.FC<{
           {toRemove ? ` (-${toRemove} a quitar)` : ''}
         </Text>
         {catalogLoading ? (
-          <Text color="cyan">  ⏳ Consultando repositorios en GitHub...</Text>
+          <ProgressBar label="Consultando repositorios en GitHub" />
         ) : filteredSelect.length === 0 ? (
           <Text dimColor>  (sin coincidencias · Ctrl+R para actualizar desde GitHub)</Text>
         ) : (

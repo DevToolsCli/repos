@@ -307,6 +307,17 @@ declare module 'vscode' {
     export function executeCommand<T = unknown>(command: string, ...rest: any[]): Thenable<T>;
   }
 
+  export interface Extension<T = any> {
+    readonly id: string;
+    readonly isActive: boolean;
+    readonly exports: T;
+    activate(): Thenable<T>;
+  }
+
+  export namespace extensions {
+    export function getExtension<T = any>(extensionId: string): Extension<T> | undefined;
+  }
+
   export namespace env {
     export function openExternal(target: Uri): Thenable<boolean>;
     export const clipboard: {

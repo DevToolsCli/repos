@@ -660,12 +660,367 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       border-color: transparent;
     }
     .empty-stage { padding: 32px; text-align: center; color: var(--vscode-descriptionForeground); }
+
+    /* ---------- NATIVE DX CREATE BRANCH + PR MODAL ---------- */
+    .dx-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(0, 0, 0, 0.52);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .dx-modal {
+      width: 100%;
+      max-width: 580px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-focusBorder));
+      border-radius: 5px;
+      box-shadow: 0 12px 36px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.45));
+      overflow: hidden;
+    }
+    .dx-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-sideBar-background));
+      border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));
+    }
+    .dx-modal-body {
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .dx-modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--vscode-sideBar-background);
+      border-top: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));
+    }
+    .dx-flow-steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .dx-step {
+      background: var(--vscode-editor-background);
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.24));
+      border-radius: 3px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .dx-step-lbl {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--vscode-textLink-foreground, #3794ff);
+    }
+    .dx-step-val {
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 10.5px;
+      color: var(--vscode-descriptionForeground);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dx-field-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 520px) {
+      .dx-field-row, .dx-flow-steps { grid-template-columns: 1fr; }
+    }
+    .dx-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .dx-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--vscode-foreground);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .dx-prefix-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .dx-prefix-chip {
+      background: var(--vscode-editor-background);
+      color: var(--vscode-descriptionForeground);
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.32));
+      border-radius: 3px;
+      padding: 1px 6px;
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .dx-prefix-chip:hover { border-color: var(--vscode-focusBorder); color: var(--vscode-foreground); }
+    .dx-prefix-chip.on {
+      background: rgba(71, 158, 245, 0.2);
+      border-color: var(--vscode-focusBorder, #3794ff);
+      color: var(--vscode-foreground);
+      font-weight: 600;
+    }
+    .dx-hint-err { color: var(--vscode-editorError-foreground, #f14c4c); font-size: 11px; }
+    .dx-hint-warn { color: var(--vscode-editorWarning-foreground, #cca700); font-size: 11px; }
+    .dx-adv summary {
+      cursor: pointer;
+      font-size: 11px;
+      color: var(--vscode-descriptionForeground);
+      user-select: none;
+    }
+    .dx-adv[open] summary { margin-bottom: 6px; color: var(--vscode-foreground); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ---------- DEDICATED GITHUB RATE LIMIT VIEW ---------- */
+    .rl-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      overflow: auto;
+    }
+    .rl-card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--vscode-sideBar-background);
+      border: 1px solid color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 50%, var(--vscode-panel-border, rgba(128,128,128,0.3)));
+      border-top: 3px solid var(--vscode-editorWarning-foreground, #cca700);
+      border-radius: 5px;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 8px 28px var(--vscode-widget-shadow, rgba(0,0,0,0.28));
+    }
+    .rl-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .rl-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 18%, transparent);
+      border: 1px solid color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 45%, transparent);
+      color: var(--vscode-editorWarning-foreground, #cca700);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .rl-title { font-size: 15px; font-weight: 700; margin: 0 0 3px; }
+    .rl-desc { font-size: 12.5px; color: var(--vscode-descriptionForeground); line-height: 1.5; margin: 0; }
+    .rl-timer-box {
+      background: var(--vscode-editor-background);
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.25));
+      border-radius: 4px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .rl-countdown {
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--vscode-editorWarning-foreground, #e3b341);
+      letter-spacing: 0.02em;
+    }
+    .rl-countdown.ready { color: var(--vscode-gitDecoration-addedResourceForeground, #3fb950); }
+    .rl-quotas {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 480px) { .rl-quotas { grid-template-columns: 1fr; } }
+    .rl-quota {
+      background: var(--vscode-editor-background);
+      border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22));
+      border-radius: 4px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .rl-quota-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .rl-bar {
+      height: 5px;
+      border-radius: 3px;
+      background: rgba(128,128,128,0.2);
+      overflow: hidden;
+    }
+    .rl-bar-fill { height: 100%; background: #3fb950; transition: width 200ms ease; }
+    .rl-bar-fill.empty { background: #f85149; }
+    .rl-bar-fill.low { background: #e3b341; }
+    .rl-tips {
+      background: var(--vscode-editor-background);
+      border-left: 2px solid var(--vscode-focusBorder, #3794ff);
+      padding: 8px 11px;
+      font-size: 11.5px;
+      color: var(--vscode-descriptionForeground);
+      line-height: 1.5;
+      border-radius: 0 3px 3px 0;
+    }
+    .rl-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .rl-degraded-bar {
+      margin: 10px 14px 0;
+      padding: 7px 11px;
+      border-radius: 4px;
+      background: rgba(71, 158, 245, 0.12);
+      border: 1px solid rgba(71, 158, 245, 0.4);
+      color: var(--vscode-foreground);
+      font-size: 11.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* ---------- NON-BLOCKING FLOATING KITTEN PROGRESS WIDGET ---------- */
+    .cat-loader {
+      position: fixed;
+      bottom: 54px;
+      right: 16px;
+      z-index: 48;
+      width: 320px;
+      max-width: calc(100vw - 32px);
+      background: var(--vscode-notifications-background, var(--vscode-editorWidget-background, #252526));
+      border: 1px solid var(--vscode-focusBorder, #3794ff);
+      border-radius: 6px;
+      box-shadow: 0 8px 26px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.42));
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      pointer-events: auto;
+    }
+    .cat-loader.is-done {
+      border-color: var(--vscode-gitDecoration-addedResourceForeground, #3fb950);
+    }
+    .cat-loader-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px 9px;
+    }
+    .cat-svg-wrap {
+      width: 46px;
+      height: 46px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 12%, transparent);
+    }
+    .cat-loader.is-done .cat-svg-wrap {
+      background: rgba(63, 185, 80, 0.16);
+    }
+    .cat-body-anim { transform-origin: 24px 30px; animation: catBob 1.1s ease-in-out infinite; }
+    .cat-tail-anim { transform-origin: 36px 33px; animation: catTail 0.9s ease-in-out infinite alternate; }
+    .cat-eye-anim { transform-origin: center; animation: catBlink 3.2s infinite; }
+    @keyframes catBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-2.2px); }
+    }
+    @keyframes catTail {
+      0% { transform: rotate(-14deg); }
+      100% { transform: rotate(16deg); }
+    }
+    @keyframes catBlink {
+      0%, 44%, 48%, 100% { transform: scaleY(1); }
+      46% { transform: scaleY(0.12); }
+    }
+    .cat-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .cat-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--vscode-foreground);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cat-sub {
+      font-size: 11px;
+      color: var(--vscode-descriptionForeground);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cat-bar {
+      height: 3px;
+      width: 100%;
+      background: rgba(128, 128, 128, 0.22);
+      position: relative;
+      overflow: hidden;
+    }
+    .cat-bar-runner {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 38%;
+      background: var(--vscode-focusBorder, #3794ff);
+      border-radius: 2px;
+      animation: catSlide 1.25s ease-in-out infinite;
+    }
+    .cat-loader.is-done .cat-bar-runner {
+      left: 0;
+      width: 100%;
+      background: var(--vscode-gitDecoration-addedResourceForeground, #3fb950);
+      animation: none;
+    }
+    @keyframes catSlide {
+      0% { left: -40%; }
+      100% { left: 105%; }
+    }
   </style>
 </head>
 <body>
   <div id="root" style="display:flex;flex-direction:column;height:100vh;">
     <div class="empty-stage">Cargando Tablero de Pull Requests...</div>
   </div>
+  <div id="create-pr-modal-host"></div>
+  <div id="cat-progress-host"></div>
   <div id="toast" class="toast" style="display:none;"></div>
 
   <script nonce="${nonce}">
@@ -690,6 +1045,24 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
     let suggestionOpen = false;
     let suggestionText = '';
     let toastTimer = null;
+    let rateLimitTickTimer = null;
+    let boardRefreshing = false;
+    let prActionBusy = null; // { status: 'running' | 'done', action, prNumber, repoName, message?, startedAt }
+    let catTickTimer = null;
+    let catHideTimer = null;
+    let createPrModal = {
+      open: false,
+      submitting: false,
+      repos: [],
+      meta: null,
+      repoDir: '',
+      baseBranch: '',
+      branch: '',
+      prTitle: '',
+      prBody: '',
+      commitMessage: '',
+      error: '',
+    };
 
     const KW = new Set([
       'import','export','from','default','as','const','let','var','function','async','await',
@@ -780,14 +1153,169 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       return best;
     }
 
+    function formatWaitDuration(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      if (totalSec === 0) return '0s';
+      const hrs = Math.floor(totalSec / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      if (hrs > 0) return hrs + 'h ' + String(mins).padStart(2, '0') + 'm ' + String(secs).padStart(2, '0') + 's';
+      if (mins > 0) return mins + 'm ' + String(secs).padStart(2, '0') + 's';
+      return secs + 's';
+    }
+
+    function formatClockTime(epochMs) {
+      if (!epochMs) return '--:--';
+      try {
+        return new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch {
+        return '--:--';
+      }
+    }
+
+    function stopRateLimitTicker() {
+      if (rateLimitTickTimer) {
+        clearInterval(rateLimitTickTimer);
+        rateLimitTickTimer = null;
+      }
+    }
+
+    function startRateLimitTicker() {
+      stopRateLimitTicker();
+      const rl = boardState && boardState.rateLimit;
+      if (!rl) return;
+      const updateTick = () => {
+        const curRl = boardState && boardState.rateLimit;
+        if (!curRl) { stopRateLimitTicker(); return; }
+        const remainingMs = Math.max(0, (curRl.resetAt || 0) - Date.now());
+        const cdEl = document.getElementById('rl-countdown');
+        if (cdEl) {
+          if (remainingMs <= 0) {
+            cdEl.textContent = '¡Listo para reintentar!';
+            cdEl.classList.add('ready');
+          } else {
+            cdEl.textContent = formatWaitDuration(remainingMs);
+            cdEl.classList.remove('ready');
+          }
+        }
+        const subEl = document.getElementById('rl-degraded-cd');
+        if (subEl) {
+          subEl.textContent = remainingMs <= 0 ? 'reiniciada (clic en Actualizar)' : 'en ' + formatWaitDuration(remainingMs);
+        }
+        if (curRl.graphql) {
+          const gqlEl = document.getElementById('rl-gql-wait');
+          if (gqlEl) {
+            const gMs = Math.max(0, curRl.graphql.resetAt - Date.now());
+            gqlEl.textContent = gMs <= 0 ? 'Reiniciado' : 'Reinicia en ' + formatWaitDuration(gMs) + ' (' + formatClockTime(curRl.graphql.resetAt) + ')';
+          }
+        }
+        if (curRl.core) {
+          const restEl = document.getElementById('rl-rest-wait');
+          if (restEl) {
+            const cMs = Math.max(0, curRl.core.resetAt - Date.now());
+            restEl.textContent = cMs <= 0 ? 'Reiniciado' : 'Reinicia en ' + formatWaitDuration(cMs) + ' (' + formatClockTime(curRl.core.resetAt) + ')';
+          }
+        }
+      };
+      updateTick();
+      rateLimitTickTimer = setInterval(updateTick, 1000);
+    }
+
+    function renderQuotaBoxHtml(title, bucket, waitId) {
+      if (!bucket) {
+        return '<div class="rl-quota">' +
+          '<div class="rl-quota-top"><span>' + esc(title) + '</span><span class="muted">Sin datos</span></div>' +
+          '<div class="muted" style="font-size:10.5px;">No se pudo leer el detalle de esta cuota.</div>' +
+        '</div>';
+      }
+      const pct = bucket.limit > 0 ? Math.min(100, Math.max(0, Math.round((bucket.remaining / bucket.limit) * 100))) : 0;
+      const fillCls = bucket.remaining === 0 ? 'empty' : pct < 15 ? 'low' : '';
+      const waitMs = Math.max(0, bucket.resetAt - Date.now());
+      return '<div class="rl-quota">' +
+        '<div class="rl-quota-top">' +
+          '<span>' + esc(title) + '</span>' +
+          '<span class="mono">' + bucket.remaining.toLocaleString() + ' / ' + bucket.limit.toLocaleString() + '</span>' +
+        '</div>' +
+        '<div class="rl-bar"><div class="rl-bar-fill ' + fillCls + '" style="width:' + (bucket.remaining === 0 ? 100 : pct) + '%;"></div></div>' +
+        '<div class="muted" style="font-size:10.5px;" id="' + waitId + '">' +
+          (waitMs <= 0 ? 'Reiniciado' : 'Reinicia en ' + formatWaitDuration(waitMs) + ' (' + formatClockTime(bucket.resetAt) + ')') +
+        '</div>' +
+      '</div>';
+    }
+
     function renderBoard() {
       const root = document.getElementById('root');
       if (!boardState) {
+        stopRateLimitTicker();
         root.innerHTML = '<div class="empty-stage">Consultando Pull Requests en GitHub...</div>';
         return;
       }
-      const { me, cards, repos } = boardState;
+      const { me, cards, repos, rateLimit } = boardState;
       const isCurBranchPr = (c) => Boolean(activeRepoDir && activeBranch && c.repoDir === activeRepoDir && c.headRefName === activeBranch);
+
+      // Dedicated Rate Limit View when GitHub API quota is exhausted and board cannot load
+      if (rateLimit && rateLimit.blocked) {
+        const waitMs = Math.max(0, (rateLimit.resetAt || 0) - Date.now());
+        root.innerHTML =
+          '<div class="topbar">' +
+            '<div class="topbar-left">' +
+              '<span class="dx-pill">DX</span>' +
+              '<span class="title">Repos · Panel de Pull Requests</span>' +
+              (activeBranch ? '<span class="repo-pill">⎇ ' + esc(activeBranch) + '</span>' : '') +
+              (me ? '<span class="muted">(@' + esc(me) + ')</span>' : '') +
+            '</div>' +
+            '<div class="topbar-right">' +
+              '<button type="button" class="btn" id="board-refresh"' + (boardRefreshing ? ' disabled' : '') + '>' + (boardRefreshing ? '⏳ Verificando...' : '↻ Verificar cuota') + '</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="rl-stage">' +
+            '<div class="rl-card">' +
+              '<div class="rl-head">' +
+                '<div class="rl-icon">⏳</div>' +
+                '<div>' +
+                  '<h2 class="rl-title">Límite de puntos de la API de GitHub alcanzado</h2>' +
+                  '<p class="rl-desc">' + esc(rateLimit.reason) + '</p>' +
+                '</div>' +
+              '</div>' +
+              '<div class="rl-timer-box">' +
+                '<div>' +
+                  '<div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.04em;">Tiempo estimado de espera</div>' +
+                  '<div class="rl-countdown ' + (waitMs <= 0 ? 'ready' : '') + '" id="rl-countdown">' +
+                    (waitMs <= 0 ? '¡Listo para reintentar!' : formatWaitDuration(waitMs)) +
+                  '</div>' +
+                '</div>' +
+                '<div style="text-align:right;">' +
+                  '<div class="muted" style="font-size:11px;">Próximo reinicio</div>' +
+                  '<div class="mono" style="font-size:13px;font-weight:600;">' + esc(formatClockTime(rateLimit.resetAt)) + '</div>' +
+                  (me ? '<div class="muted mono" style="font-size:10.5px;">Cuenta: @' + esc(me) + '</div>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div class="rl-quotas">' +
+                renderQuotaBoxHtml('GitHub GraphQL', rateLimit.graphql, 'rl-gql-wait') +
+                renderQuotaBoxHtml('GitHub REST (core)', rateLimit.core, 'rl-rest-wait') +
+              '</div>' +
+              '<div class="rl-tips">' +
+                '<strong>Qué puedes hacer mientras esperas:</strong> tus operaciones locales de Git (<code>repos commit</code>, <code>repos focus</code>, <code>repos branch</code> y el grafo local de Circuito) siguen funcionando con normalidad. Cuando el contador llegue a cero, pulsa <strong>Reintentar ahora</strong>.' +
+              '</div>' +
+              '<div class="rl-actions">' +
+                '<span class="muted" style="font-size:11px;">Consultar <code>/rate_limit</code> es gratuito y no consume puntos.</span>' +
+                '<button type="button" class="btn btn-primary" id="rl-retry-btn"' + (boardRefreshing ? ' disabled' : '') + '>' + (boardRefreshing ? '⏳ Verificando...' : '↻ Verificar cuota y reintentar') + '</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+        const triggerRefresh = () => {
+          if (boardRefreshing) return;
+          boardRefreshing = true;
+          renderBoard();
+          vscode.postMessage({ type: 'refreshBoard' });
+        };
+        document.getElementById('board-refresh')?.addEventListener('click', triggerRefresh);
+        document.getElementById('rl-retry-btn')?.addEventListener('click', triggerRefresh);
+        startRateLimitTicker();
+        return;
+      }
+
       const filtered = (cards || []).filter((c) => {
         if (repoFilter !== 'all' && c.repoDir !== repoFilter && c.repoName !== repoFilter) return false;
         if (onlyCurrentBranch && activeBranch && c.headRefName !== activeBranch) return false;
@@ -841,7 +1369,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
                 (curBadge || ciBadge || confBadge ? '<div class="pr-card-badges">' + curBadge + ciBadge + confBadge + '</div>' : '') +
                 '<div class="pr-card-stats">' +
                   '<span><span class="add-stat">+' + c.additions + '</span> <span class="del-stat">-' + c.deletions + '</span> · ' + c.changedFiles + ' arch.</span>' +
-                  '<span>' + c.commitsCount + ' commits' + (c.commentsCount ? ' · 💬' + c.commentsCount : '') + '</span>' +
+                  '<span>' + (c.commitsCount > 0 ? c.commitsCount + ' commits' : '') + (c.commentsCount ? (c.commitsCount > 0 ? ' · ' : '') + '💬' + c.commentsCount : '') + '</span>' +
                 '</div>' +
               '</div>';
             }).join('');
@@ -858,6 +1386,27 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         '</div>';
       }).join('');
 
+      const degradedRestHtml = rateLimit && rateLimit.degradedToRest
+        ? '<div class="rl-degraded-bar">' +
+            '<span>ℹ <strong>Modo respaldo REST activo:</strong> tu cuota GraphQL de GitHub llegó a 0 (se reinicia <strong id="rl-degraded-cd">en ' + formatWaitDuration(Math.max(0, (rateLimit.resetAt || 0) - Date.now())) + '</strong> · ' + esc(formatClockTime(rateLimit.resetAt)) + '). El tablero sigue operando con tu cuota REST' + (rateLimit.core ? ' (' + rateLimit.core.remaining.toLocaleString() + '/' + rateLimit.core.limit.toLocaleString() + ')' : '') + '.</span>' +
+            '<button type="button" class="btn btn-xs" id="board-retry-gql">↻ Actualizar</button>' +
+          '</div>'
+        : '';
+
+      const errorBannerHtml = boardState.error
+        ? '<div class="broken-callout" style="margin:10px 14px 0;flex-direction:row;align-items:center;justify-content:space-between;">' +
+            '<span>⚠ No se pudieron cargar los PRs desde GitHub: ' + esc(boardState.error) + '</span>' +
+            '<button type="button" class="btn btn-xs" id="board-retry-err">Reintentar</button>' +
+          '</div>'
+        : '';
+
+      const hiddenByFilterHtml = !boardState.error && filtered.length === 0 && (cards || []).length > 0 && (repoFilter !== 'all' || onlyCurrentBranch)
+        ? '<div class="infra-callout" style="margin:10px 14px 0;justify-content:space-between;">' +
+            '<span>Hay ' + cards.length + ' PR(s) abiertos en otros repos/ramas del workspace ocultos por el filtro actual.</span>' +
+            '<button type="button" class="btn btn-xs" id="board-show-all-scope">Ver todos los repos</button>' +
+          '</div>'
+        : '';
+
       root.innerHTML =
         '<div class="topbar">' +
           '<div class="topbar-left">' +
@@ -870,10 +1419,35 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
             '<select class="select" id="board-repo-filter">' + repoOpts + '</select>' +
             (activeBranch ? '<button type="button" class="btn ' + (onlyCurrentBranch ? 'active-toggle' : '') + '" id="board-only-branch" title="Mostrar solo PRs de la rama activa en consola (' + esc(activeBranch) + ')">Solo rama actual</button>' : '') +
             '<input class="input" id="board-search" placeholder="Filtrar título, rama o #PR..." value="' + esc(searchFilter) + '" />' +
-            '<button class="btn" id="board-refresh">↻ Actualizar</button>' +
+            '<button type="button" class="btn" id="board-refresh"' + (boardRefreshing ? ' disabled' : '') + '>' + (boardRefreshing ? '⏳ Actualizando...' : '↻ Actualizar') + '</button>' +
           '</div>' +
         '</div>' +
+        degradedRestHtml +
+        errorBannerHtml +
+        hiddenByFilterHtml +
         '<div class="board-grid">' + colsHtml + '</div>';
+
+      if (rateLimit && rateLimit.degradedToRest) {
+        startRateLimitTicker();
+      } else {
+        stopRateLimitTicker();
+      }
+
+      const triggerBoardRefresh = () => {
+        if (boardRefreshing) return;
+        boardRefreshing = true;
+        renderBoard();
+        vscode.postMessage({ type: 'refreshBoard' });
+      };
+
+      document.getElementById('board-retry-gql')?.addEventListener('click', triggerBoardRefresh);
+      document.getElementById('board-retry-err')?.addEventListener('click', triggerBoardRefresh);
+      document.getElementById('board-show-all-scope')?.addEventListener('click', () => {
+        repoFilter = 'all';
+        onlyCurrentBranch = false;
+        searchFilter = '';
+        renderBoard();
+      });
 
       document.getElementById('board-repo-filter')?.addEventListener('change', (e) => {
         repoFilter = e.target.value;
@@ -889,9 +1463,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         searchFilter = e.target.value;
         renderBoard();
       });
-      document.getElementById('board-refresh')?.addEventListener('click', () => {
-        vscode.postMessage({ type: 'refreshBoard' });
-      });
+      document.getElementById('board-refresh')?.addEventListener('click', triggerBoardRefresh);
       document.getElementById('btn-new-pr')?.addEventListener('click', () => {
         const targetRepo = repos.find((r) => repoFilter !== 'all' && (r.dir === repoFilter || r.name === repoFilter)) || repos[0];
         if (targetRepo) vscode.postMessage({ type: 'createNewPr', repoDir: targetRepo.dir });
@@ -1307,9 +1879,9 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
             '<span class="muted mono">(' + esc(card.headRefName) + ' → ' + esc(card.baseRefName) + ')</span>' +
           '</div>' +
           '<div class="topbar-right">' +
-            '<button class="btn btn-primary" id="btn-pr-merge">✓ Integrar (Squash)</button>' +
-            '<button class="btn btn-warn" id="btn-pr-return">↩ Devolver</button>' +
-            '<button class="btn btn-danger" id="btn-pr-reject">✖ Rechazar</button>' +
+            '<button class="btn btn-primary" id="btn-pr-merge"' + (prActionBusy && prActionBusy.status === 'running' ? ' disabled' : '') + '>✓ Integrar (Squash)</button>' +
+            '<button class="btn btn-warn" id="btn-pr-return"' + (prActionBusy && prActionBusy.status === 'running' ? ' disabled' : '') + '>↩ Devolver</button>' +
+            '<button class="btn btn-danger" id="btn-pr-reject"' + (prActionBusy && prActionBusy.status === 'running' ? ' disabled' : '') + '>✖ Rechazar</button>' +
           '</div>' +
         '</div>' +
         '<div class="explorer-shell ' + (showInnerSidebar ? '' : 'no-inner-sidebar') + '">' +
@@ -1345,6 +1917,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       root.querySelectorAll('[data-cmp-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
           compareMode = btn.getAttribute('data-cmp-mode') || 'guide';
+          vscode.postMessage({ type: 'reviewUiSync', activeFileIdx, compareMode });
           renderExplorer();
         });
       });
@@ -1369,6 +1942,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         activeFileIdx = Math.max(0, safeFileIdx - 1);
         cursorLine = files[activeFileIdx]?.hunks?.[0]?.anchorNewLine || 1;
         suggestionOpen = false;
+        vscode.postMessage({ type: 'reviewUiSync', activeFileIdx, viewed: [...viewedFiles] });
         renderExplorer();
       });
       document.getElementById('btn-next-file')?.addEventListener('click', () => {
@@ -1376,6 +1950,7 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
         activeFileIdx = Math.min(files.length - 1, safeFileIdx + 1);
         cursorLine = files[activeFileIdx]?.hunks?.[0]?.anchorNewLine || 1;
         suggestionOpen = false;
+        vscode.postMessage({ type: 'reviewUiSync', activeFileIdx, viewed: [...viewedFiles] });
         renderExplorer();
       });
       document.getElementById('btn-prev-hunk')?.addEventListener('click', () => jumpHunk(-1));
@@ -1577,7 +2152,267 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       scrollLineIntoView(cursorLine);
     }
 
+    function validateNewBranchName(name, meta) {
+      const b = String(name || '').trim();
+      if (!b) return { valid: false, reason: '' };
+      if (/\\s/.test(b)) return { valid: false, reason: 'El nombre de la rama no puede contener espacios.' };
+      if (b.startsWith('/') || b.endsWith('/') || b.endsWith('.') || b.includes('..') || b.includes('@{') || /[~^:?*[\\\\]/.test(b)) {
+        return { valid: false, reason: 'Contiene caracteres no permitidos en nombres de rama Git.' };
+      }
+      if (meta && Array.isArray(meta.branches) && meta.branches.includes(b)) {
+        return { valid: false, reason: 'La rama "' + b + '" ya existe en local.' };
+      }
+      if (meta && Array.isArray(meta.remoteBranches) && meta.remoteBranches.includes(b)) {
+        return { valid: false, reason: 'La rama "' + b + '" ya existe en origin.' };
+      }
+      return { valid: true, reason: '' };
+    }
+
+    function updateCreatePrDynamicPreview() {
+      const m = createPrModal;
+      const meta = m.meta;
+      const cleanBr = m.branch.trim();
+      const base = m.baseBranch || (meta && meta.currentBranch) || 'main';
+      const sep = (meta && meta.commitSeparator) || '/';
+      const v = validateNewBranchName(cleanBr, meta);
+
+      const s1 = document.getElementById('cpm-step-1');
+      const s2 = document.getElementById('cpm-step-2');
+      const s3 = document.getElementById('cpm-step-3');
+      if (s1) s1.textContent = 'git checkout -b ' + (cleanBr || '<rama>') + ' ' + base;
+      if (s2) s2.textContent = 'push -u origin ' + (cleanBr || '<rama>');
+      if (s3) s3.textContent = (cleanBr || '<rama>') + ' → ' + base;
+
+      const titleInp = document.getElementById('cpm-title');
+      if (titleInp) titleInp.placeholder = cleanBr || 'Título del Pull Request (por defecto el nombre de la rama)';
+      const msgInp = document.getElementById('cpm-commit-msg');
+      if (msgInp) msgInp.placeholder = 'chore' + sep + 'init ' + (cleanBr || '<rama>');
+
+      const brErr = document.getElementById('cpm-branch-err');
+      if (brErr) {
+        brErr.textContent = v.reason || '';
+        brErr.style.display = v.reason ? 'block' : 'none';
+      }
+
+      const submitBtn = document.getElementById('cpm-submit');
+      if (submitBtn) {
+        const blockedByStage = Boolean(meta && meta.hasStagedChanges);
+        submitBtn.disabled = m.submitting || blockedByStage || !v.valid;
+      }
+
+      document.querySelectorAll('[data-branch-prefix]').forEach((chip) => {
+        const pfx = chip.getAttribute('data-branch-prefix') || '';
+        chip.classList.toggle('on', cleanBr.startsWith(pfx));
+      });
+    }
+
+    function submitCreateBranchPrModal() {
+      const m = createPrModal;
+      if (m.submitting) return;
+      const v = validateNewBranchName(m.branch, m.meta);
+      if (!v.valid || (m.meta && m.meta.hasStagedChanges)) {
+        updateCreatePrDynamicPreview();
+        return;
+      }
+      m.submitting = true;
+      m.error = '';
+      renderCreatePrModal();
+      vscode.postMessage({
+        type: 'submitCreateBranchPr',
+        payload: {
+          repoDir: m.repoDir,
+          branch: m.branch.trim(),
+          baseBranch: m.baseBranch || undefined,
+          prTitle: m.prTitle.trim() || undefined,
+          prBody: m.prBody.trim() || undefined,
+          commitMessage: m.commitMessage.trim() || undefined,
+        },
+      });
+    }
+
+    function renderCreatePrModal(focusBranch = false) {
+      const host = document.getElementById('create-pr-modal-host');
+      if (!host) return;
+      const m = createPrModal;
+      if (!m.open) {
+        host.innerHTML = '';
+        return;
+      }
+
+      const meta = m.meta;
+      const repos = m.repos && m.repos.length ? m.repos : ((boardState && boardState.repos) || []);
+      const branches = (meta && meta.branches && meta.branches.length) ? meta.branches : [m.baseBranch || 'main'];
+      const base = m.baseBranch || branches[0] || 'main';
+      const cleanBr = m.branch.trim();
+      const sep = (meta && meta.commitSeparator) || '/';
+      const v = validateNewBranchName(cleanBr, meta);
+      const blockedByStage = Boolean(meta && meta.hasStagedChanges);
+
+      const repoOpts = repos.map((r) =>
+        '<option value="' + esc(r.dir) + '"' + (r.dir === m.repoDir ? ' selected' : '') + '>' +
+          esc(r.name) + ' (' + esc(r.currentBranch) + ')' +
+        '</option>'
+      ).join('');
+
+      const baseOpts = branches.map((b) =>
+        '<option value="' + esc(b) + '"' + (b === base ? ' selected' : '') + '>' +
+          esc(b) + (meta && b === meta.currentBranch ? ' (actual)' : '') +
+        '</option>'
+      ).join('');
+
+      const prefixes = ['feat/', 'fix/', 'refactor/', 'chore/', 'docs/'];
+      const prefixChipsHtml = prefixes.map((p) =>
+        '<button type="button" class="dx-prefix-chip ' + (cleanBr.startsWith(p) ? 'on' : '') + '" data-branch-prefix="' + esc(p) + '">' + esc(p) + '</button>'
+      ).join('');
+
+      const stageBannerHtml = blockedByStage
+        ? '<div class="broken-callout"><strong>⚠ Cambios en stage detectados:</strong> Haz commit o ejecuta <code>git restore --staged .</code> antes de crear la rama en este repositorio.</div>'
+        : meta && meta.dirtyCount > 0
+          ? '<div class="dx-hint-warn">ℹ Hay ' + meta.dirtyCount + ' cambio(s) sin stage en este repo; se conservarán en tu árbol de trabajo al cambiar a la nueva rama.</div>'
+          : '';
+
+      const submitErrHtml = m.error
+        ? '<div class="broken-callout"><strong>✖ No se pudo crear la rama / PR:</strong> ' + esc(m.error) + '</div>'
+        : '';
+
+      host.innerHTML =
+        '<div class="dx-modal-backdrop" id="cpm-backdrop">' +
+          '<div class="dx-modal" role="dialog" aria-modal="true" aria-label="Nueva Rama y Pull Request">' +
+            '<div class="dx-modal-head">' +
+              '<div style="display:flex;align-items:center;gap:8px;">' +
+                '<span class="dx-pill">DX</span>' +
+                '<span class="title">Nueva Rama + Pull Request</span>' +
+              '</div>' +
+              '<button type="button" class="btn btn-xs" id="cpm-close" title="Cerrar (Esc)"' + (m.submitting ? ' disabled' : '') + '>×</button>' +
+            '</div>' +
+            '<div class="dx-modal-body">' +
+              '<div class="dx-flow-steps">' +
+                '<div class="dx-step"><span class="dx-step-lbl">1 · Crear rama</span><span class="dx-step-val" id="cpm-step-1">git checkout -b ' + esc(cleanBr || '<rama>') + ' ' + esc(base) + '</span></div>' +
+                '<div class="dx-step"><span class="dx-step-lbl">2 · Publicar</span><span class="dx-step-val" id="cpm-step-2">push -u origin ' + esc(cleanBr || '<rama>') + '</span></div>' +
+                '<div class="dx-step"><span class="dx-step-lbl">3 · PR Borrador</span><span class="dx-step-val" id="cpm-step-3">' + esc(cleanBr || '<rama>') + ' → ' + esc(base) + '</span></div>' +
+              '</div>' +
+              '<div class="dx-field-row">' +
+                '<div class="dx-field">' +
+                  '<label class="dx-label" for="cpm-repo">Repositorio</label>' +
+                  '<select class="select" id="cpm-repo"' + (m.submitting ? ' disabled' : '') + '>' + repoOpts + '</select>' +
+                '</div>' +
+                '<div class="dx-field">' +
+                  '<label class="dx-label" for="cpm-base">Rama base (origen)</label>' +
+                  '<select class="select" id="cpm-base"' + (m.submitting ? ' disabled' : '') + '>' + baseOpts + '</select>' +
+                '</div>' +
+              '</div>' +
+              stageBannerHtml +
+              '<div class="dx-field">' +
+                '<label class="dx-label" for="cpm-branch"><span>Nombre de la nueva rama *</span><span class="muted" style="font-weight:400;">Ligada al PR</span></label>' +
+                '<div class="dx-prefix-row">' + prefixChipsHtml + '</div>' +
+                '<input class="input mono" id="cpm-branch" placeholder="ej. feat/login-oauth o fix/page-login-rename" value="' + esc(m.branch) + '"' + (m.submitting ? ' disabled' : '') + ' />' +
+                '<div class="dx-hint-err" id="cpm-branch-err" style="display:' + (v.reason ? 'block' : 'none') + ';">' + esc(v.reason) + '</div>' +
+              '</div>' +
+              '<div class="dx-field">' +
+                '<label class="dx-label" for="cpm-title"><span>Título del Pull Request</span><span class="muted" style="font-weight:400;">Opcional</span></label>' +
+                '<input class="input" id="cpm-title" placeholder="' + esc(cleanBr || 'Título del Pull Request (por defecto el nombre de la rama)') + '" value="' + esc(m.prTitle) + '"' + (m.submitting ? ' disabled' : '') + ' />' +
+              '</div>' +
+              '<div class="dx-field">' +
+                '<label class="dx-label" for="cpm-body"><span>Descripción del PR</span><span class="muted" style="font-weight:400;">Markdown / Ticket (opcional)</span></label>' +
+                '<textarea class="textarea" id="cpm-body" rows="3" placeholder="Describe el objetivo de esta rama o agrega referencia del ticket (ej. TUS-42)..."' + (m.submitting ? ' disabled' : '') + '>' + esc(m.prBody) + '</textarea>' +
+              '</div>' +
+              '<details class="dx-adv"' + (m.commitMessage ? ' open' : '') + '>' +
+                '<summary>Opciones avanzadas (mensaje del commit inicial)</summary>' +
+                '<div class="dx-field">' +
+                  '<input class="input mono" id="cpm-commit-msg" placeholder="' + esc('chore' + sep + 'init ' + (cleanBr || '<rama>')) + '" value="' + esc(m.commitMessage) + '"' + (m.submitting ? ' disabled' : '') + ' />' +
+                '</div>' +
+              '</details>' +
+              submitErrHtml +
+            '</div>' +
+            '<div class="dx-modal-foot">' +
+              '<span class="muted" style="font-size:11px;">Ctrl+Enter para crear · Esc para cancelar</span>' +
+              '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn" id="cpm-cancel"' + (m.submitting ? ' disabled' : '') + '>Cancelar</button>' +
+                '<button type="button" class="btn btn-primary" id="cpm-submit"' + (m.submitting || blockedByStage || !v.valid ? ' disabled' : '') + '>' +
+                  (m.submitting ? '⏳ Creando rama y PR...' : '✓ Crear rama y PR') +
+                '</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      const closeModal = () => {
+        if (createPrModal.submitting) return;
+        createPrModal.open = false;
+        createPrModal.error = '';
+        renderCreatePrModal();
+      };
+
+      document.getElementById('cpm-backdrop')?.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.id === 'cpm-backdrop') closeModal();
+      });
+      document.getElementById('cpm-close')?.addEventListener('click', closeModal);
+      document.getElementById('cpm-cancel')?.addEventListener('click', closeModal);
+      document.getElementById('cpm-submit')?.addEventListener('click', submitCreateBranchPrModal);
+
+      document.getElementById('cpm-repo')?.addEventListener('change', (e) => {
+        createPrModal.repoDir = e.target.value;
+        createPrModal.error = '';
+        vscode.postMessage({ type: 'inspectRepoForCreatePr', repoDir: createPrModal.repoDir });
+      });
+      document.getElementById('cpm-base')?.addEventListener('change', (e) => {
+        createPrModal.baseBranch = e.target.value;
+        updateCreatePrDynamicPreview();
+      });
+      document.getElementById('cpm-branch')?.addEventListener('input', (e) => {
+        createPrModal.branch = e.target.value;
+        updateCreatePrDynamicPreview();
+      });
+      document.getElementById('cpm-branch')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitCreateBranchPrModal();
+        }
+      });
+      document.getElementById('cpm-title')?.addEventListener('input', (e) => {
+        createPrModal.prTitle = e.target.value;
+      });
+      document.getElementById('cpm-body')?.addEventListener('input', (e) => {
+        createPrModal.prBody = e.target.value;
+      });
+      document.getElementById('cpm-commit-msg')?.addEventListener('input', (e) => {
+        createPrModal.commitMessage = e.target.value;
+      });
+
+      host.querySelectorAll('[data-branch-prefix]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const pfx = chip.getAttribute('data-branch-prefix') || '';
+          const stripped = createPrModal.branch.replace(/^(feat|fix|refactor|chore|docs)\\//, '');
+          createPrModal.branch = pfx + stripped;
+          const inp = document.getElementById('cpm-branch');
+          if (inp) {
+            inp.value = createPrModal.branch;
+            inp.focus();
+            inp.setSelectionRange(inp.value.length, inp.value.length);
+          }
+          updateCreatePrDynamicPreview();
+        });
+      });
+
+      if (focusBranch) {
+        const inp = document.getElementById('cpm-branch');
+        if (inp) inp.focus();
+      }
+    }
+
     window.addEventListener('keydown', (e) => {
+      if (createPrModal.open) {
+        if (e.key === 'Escape' && !createPrModal.submitting) {
+          e.preventDefault();
+          createPrModal.open = false;
+          createPrModal.error = '';
+          renderCreatePrModal();
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          submitCreateBranchPrModal();
+        }
+        return;
+      }
       if (mode !== 'explorer' || !detailState) return;
       if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
       const files = detailState.files || [];
@@ -1632,12 +2467,105 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
       }
     }
 
+    function buildKittenSvg(happy) {
+      const eyesHtml = happy
+        ? '<path d="M16 25 Q18.5 22.5 21 25" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linecap="round"/>' +
+          '<path d="M27 25 Q29.5 22.5 32 25" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linecap="round"/>'
+        : '<g class="cat-eye-anim"><circle cx="18.5" cy="24.5" r="2.1" fill="#1e1e1e"/><circle cx="19.1" cy="23.8" r="0.65" fill="#fff"/></g>' +
+          '<g class="cat-eye-anim"><circle cx="29.5" cy="24.5" r="2.1" fill="#1e1e1e"/><circle cx="30.1" cy="23.8" r="0.65" fill="#fff"/></g>';
+      return '<svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true">' +
+        '<path class="cat-tail-anim" d="M35 35 Q43 32 42 23 Q41.5 20 39 21" fill="none" stroke="#f0a85c" stroke-width="3.6" stroke-linecap="round"/>' +
+        '<g class="cat-body-anim">' +
+          '<polygon points="12,21 14,9 22,16" fill="#f0a85c" stroke="#c87d34" stroke-width="1.2" stroke-linejoin="round"/>' +
+          '<polygon points="14.2,18.2 15.2,12 19.6,16" fill="#f7a8b8"/>' +
+          '<polygon points="36,21 34,9 26,16" fill="#f0a85c" stroke="#c87d34" stroke-width="1.2" stroke-linejoin="round"/>' +
+          '<polygon points="33.8,18.2 32.8,12 28.4,16" fill="#f7a8b8"/>' +
+          '<ellipse cx="24" cy="28" rx="13.5" ry="12" fill="#f5b873" stroke="#c87d34" stroke-width="1.2"/>' +
+          '<path d="M21 17 L21.8 20 M24 16.5 L24 20.5 M27 17 L26.2 20" stroke="#c87d34" stroke-width="1.3" stroke-linecap="round"/>' +
+          eyesHtml +
+          '<polygon points="22.5,27.5 25.5,27.5 24,29.4" fill="#f27d95"/>' +
+          '<path d="M21.2 30.2 Q22.6 31.8 24 30 Q25.4 31.8 26.8 30.2" fill="none" stroke="#8a5220" stroke-width="1.3" stroke-linecap="round"/>' +
+          '<path d="M9.5 26.5 L15 27.2 M9.5 29.8 L15 29.2 M38.5 26.5 L33 27.2 M38.5 29.8 L33 29.2" stroke="#8a5220" stroke-width="1.1" stroke-linecap="round" opacity="0.75"/>' +
+          '<ellipse cx="18.5" cy="38.5" rx="3.2" ry="2.2" fill="#fff4e6" stroke="#c87d34" stroke-width="1"/>' +
+          '<ellipse cx="29.5" cy="38.5" rx="3.2" ry="2.2" fill="#fff4e6" stroke="#c87d34" stroke-width="1"/>' +
+        '</g>' +
+      '</svg>';
+    }
+
+    function renderCatProgress() {
+      const host = document.getElementById('cat-progress-host');
+      if (!host) return;
+      if (catTickTimer) { clearInterval(catTickTimer); catTickTimer = null; }
+      if (!prActionBusy) {
+        host.innerHTML = '';
+        return;
+      }
+      const isDone = prActionBusy.status === 'done';
+      const verbRunning =
+        prActionBusy.action === 'merge' ? 'Integrando' :
+        prActionBusy.action === 'return' ? 'Devolviendo' : 'Rechazando';
+      const verbDone =
+        prActionBusy.action === 'merge' ? '¡Integrado!' :
+        prActionBusy.action === 'return' ? 'PR devuelto' : 'PR rechazado';
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - (prActionBusy.startedAt || Date.now())) / 1000));
+      const title = isDone
+        ? '✓ PR #' + prActionBusy.prNumber + ' · ' + verbDone
+        : verbRunning + ' PR #' + prActionBusy.prNumber + '...';
+      const sub = isDone
+        ? (prActionBusy.message || 'Operación completada')
+        : (prActionBusy.action === 'merge' ? 'Squash merge en ' : 'Aplicando en ') + esc(prActionBusy.repoName || 'repo') + ' · ' + elapsedSec + 's';
+
+      host.innerHTML =
+        '<div class="cat-loader ' + (isDone ? 'is-done' : '') + '" role="status" aria-live="polite">' +
+          '<div class="cat-loader-row">' +
+            '<div class="cat-svg-wrap">' + buildKittenSvg(isDone) + '</div>' +
+            '<div class="cat-info">' +
+              '<div class="cat-title">' + esc(title) + '</div>' +
+              '<div class="cat-sub" id="cat-sub-txt">' + sub + '</div>' +
+            '</div>' +
+            '<button type="button" class="btn btn-xs" id="cat-dismiss-btn" title="Ocultar aviso (la operación continúa)">×</button>' +
+          '</div>' +
+          '<div class="cat-bar"><div class="cat-bar-runner"></div></div>' +
+        '</div>';
+
+      document.getElementById('cat-dismiss-btn')?.addEventListener('click', () => {
+        if (catHideTimer) { clearTimeout(catHideTimer); catHideTimer = null; }
+        if (catTickTimer) { clearInterval(catTickTimer); catTickTimer = null; }
+        host.innerHTML = '';
+      });
+
+      if (!isDone) {
+        catTickTimer = setInterval(() => {
+          const el = document.getElementById('cat-sub-txt');
+          if (!el || !prActionBusy || prActionBusy.status !== 'running') {
+            if (catTickTimer) { clearInterval(catTickTimer); catTickTimer = null; }
+            return;
+          }
+          const sec = Math.max(0, Math.floor((Date.now() - prActionBusy.startedAt) / 1000));
+          const prefix = prActionBusy.action === 'merge' ? 'Squash merge en ' : 'Aplicando en ';
+          el.textContent = prefix + (prActionBusy.repoName || 'repo') + ' · ' + sec + 's';
+        }, 1000);
+      }
+    }
+
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (msg.type === 'boardData') {
+        const wasManual = boardRefreshing;
+        boardRefreshing = false;
         boardState = msg.payload;
         applyContextMeta(msg.payload);
         if (mode === 'board') renderBoard();
+        if (wasManual) {
+          if (boardState.rateLimit && boardState.rateLimit.blocked) {
+            showToast('⏳ Límite de API aún activo');
+          } else if (boardState.error) {
+            showToast('✖ ' + boardState.error);
+          } else {
+            const cnt = (boardState.cards || []).length;
+            showToast('✓ Tablero actualizado (' + cnt + ' PR' + (cnt === 1 ? '' : 's') + ')');
+          }
+        }
       } else if (msg.type === 'contextSync') {
         applyContextMeta(msg.payload);
         if (mode === 'board' && boardState) renderBoard();
@@ -1689,6 +2617,75 @@ export function buildPrBoardAndExplorerHtml(nonce: string): string {
           }
         } else {
           showToast('✖ ' + msg.message);
+        }
+      } else if (msg.type === 'openCreatePrModal') {
+        const meta = msg.meta || null;
+        createPrModal = {
+          open: true,
+          submitting: false,
+          repos: Array.isArray(msg.repos) ? msg.repos : ((boardState && boardState.repos) || []),
+          meta,
+          repoDir: (meta && meta.repoDir) || activeRepoDir || '',
+          baseBranch: (meta && (meta.currentBranch || (meta.branches && meta.branches[0]))) || 'main',
+          branch: '',
+          prTitle: '',
+          prBody: '',
+          commitMessage: '',
+          error: '',
+        };
+        renderCreatePrModal(true);
+      } else if (msg.type === 'createPrRepoMeta') {
+        if (createPrModal.open && msg.meta) {
+          createPrModal.meta = msg.meta;
+          createPrModal.repoDir = msg.meta.repoDir;
+          createPrModal.baseBranch = msg.meta.currentBranch || (msg.meta.branches && msg.meta.branches[0]) || 'main';
+          renderCreatePrModal(false);
+        }
+      } else if (msg.type === 'createBranchPrResult') {
+        const res = msg.result || { ok: false, message: 'Error desconocido' };
+        createPrModal.submitting = false;
+        if (res.ok) {
+          createPrModal.open = false;
+          createPrModal.error = '';
+          mode = 'board';
+          renderCreatePrModal();
+          renderBoard();
+          showToast('✓ ' + res.message);
+        } else {
+          createPrModal.error = res.message || 'No se pudo crear la rama y el PR.';
+          renderCreatePrModal(false);
+        }
+      } else if (msg.type === 'prActionState') {
+        if (catHideTimer) { clearTimeout(catHideTimer); catHideTimer = null; }
+        if (msg.status === 'running') {
+          prActionBusy = {
+            status: 'running',
+            action: msg.action || 'merge',
+            prNumber: msg.prNumber,
+            repoName: msg.repoName || '',
+            startedAt: Date.now(),
+          };
+          renderCatProgress();
+          if (mode === 'explorer' && detailState) renderExplorer();
+        } else if (msg.status === 'done') {
+          prActionBusy = {
+            status: 'done',
+            action: msg.action || 'merge',
+            prNumber: msg.prNumber,
+            repoName: msg.repoName || '',
+            message: msg.message || '',
+            startedAt: Date.now(),
+          };
+          renderCatProgress();
+          catHideTimer = setTimeout(() => {
+            prActionBusy = null;
+            renderCatProgress();
+          }, 3200);
+        } else {
+          prActionBusy = null;
+          renderCatProgress();
+          if (mode === 'explorer' && detailState) renderExplorer();
+          showToast('✖ ' + (msg.message || 'No se pudo completar la acción.'));
         }
       } else if (msg.type === 'toast') {
         showToast(msg.message);

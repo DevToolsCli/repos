@@ -486,7 +486,7 @@
       },
       // Shell & TUI engine state
       shellLines: [
-        '<span class="t-dim">Simulador interactivo de repos v2.2.2 · Escribe un comando o usa los botones superiores.</span>',
+        '<span class="t-dim">Simulador interactivo de repos v2.2.3 · Escribe un comando o usa los botones superiores.</span>',
       ],
       inputBuf: '',
       cmdHistory: [],
@@ -2837,7 +2837,7 @@
     }
     if (cmd === 'help' || (cmd === 'repos' && (parts[1] === 'help' || parts[1] === '--help' || parts[1] === '-h'))) {
       st.shellLines.push(
-        '<span class="t-bold t-cyan">repos v2.2.2</span> — Comandos disponibles en el simulador:\n' +
+        '<span class="t-bold t-cyan">repos v2.2.3</span> — Comandos disponibles en el simulador:\n' +
         '  <span class="t-cyan">repos</span>                        Panel multi-repositorio ([Vista] · [Descargar] · [Acciones] por categorías)\n' +
         '  <span class="t-cyan">repos branch</span>                 Selector interactivo de ramas (cambiar / borrar / Ctrl+N crear)\n' +
         '  <span class="t-cyan">repos new branch [rama]</span>      Crea rama + PR draft (equivalente a repos branch new)\n' +
@@ -2896,7 +2896,7 @@
       return;
     }
     if (sub === '--version' || sub === '-v') {
-      st.shellLines.push('2.2.2');
+      st.shellLines.push('2.2.3');
       renderAll();
       return;
     }
@@ -3216,18 +3216,18 @@
         checked: true,
         updated: false,
         upToDate: true,
-        currentVersion: '2.2.2',
-        latestVersion: '2.2.2',
+        currentVersion: '2.2.3',
+        latestVersion: '2.2.3',
         mode: 'binary',
         autoUpdateIntervalHours: 6,
       };
       if (hasJson) {
         st.shellLines.push(`<span class="t-green">${esc(JSON.stringify({ ok: true, data: payload }, null, 2))}</span>`);
       } else if (checkOnly) {
-        st.shellLines.push('<span class="t-green">✓ repos v2.2.2 está actualizado (última release: v2.2.2).</span>');
+        st.shellLines.push('<span class="t-green">✓ repos v2.2.3 está actualizado (última release: v2.2.3).</span>');
         st.shellLines.push('<span class="t-dim">ℹ Auto-actualización discreta activa en segundo plano cada 6h (REPOS_NO_AUTO_UPDATE=1 para desactivar).</span>');
       } else {
-        st.shellLines.push('<span class="t-green">✓ repos v2.2.2 ya está en la última versión.</span>');
+        st.shellLines.push('<span class="t-green">✓ repos v2.2.3 ya está en la última versión.</span>');
       }
       renderAll();
       return;
@@ -3510,7 +3510,7 @@
             t.overlay = 'log';
             t.logTitle = 'Actualización de repos';
             t.logLines = [
-              '✓ repos v2.2.2 ya está en la última versión.',
+              '✓ repos v2.2.3 ya está en la última versión.',
               'ℹ La CLI comprueba y aplica actualizaciones discretamente en segundo plano cada 6h.',
             ];
           } else if (act.id === 'config') {

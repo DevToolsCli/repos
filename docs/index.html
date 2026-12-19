@@ -580,7 +580,7 @@ bun run install:bin</code></pre>
             <div class="sb-right">
               <span class="sb-item" id="sb-guard">focusGuard: warn</span>
               <span class="sb-item">acme-dev</span>
-              <span class="sb-item">repos v2.2.2</span>
+              <span class="sb-item">repos v2.2.3</span>
             </div>
           </div>
         </div>
@@ -797,13 +797,13 @@ repos returned --resume 42 --comment "Tests agregados"       # Atajo de repos pr
             <summary class="doc-summary">
               <div class="doc-summary-main">
                 <span class="doc-cmd">VS Code · repos-vscode.vsix</span>
-                <h4>Extensión oficial de VS Code integrada (3 paneles)</h4>
-                <p>Circuito de ramas multi-workspace en el Explorador, Tablero Kanban de PRs en 4 columnas y Explorador con ventanas fantasma.</p>
+                <h4>Extensión oficial de VS Code DX integrada</h4>
+                <p>Circuito de ramas multi-workspace, panel unificado de Pull Requests (Kanban + Comparador + creación nativa rama+PR) y sincronización automática con Source Control.</p>
               </div>
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
-              <p>Se instala y auto-actualiza automáticamente junto a <code>repos</code> en VS Code, Cursor, Windsurf, Antigravity y VSCodium (desactivable con <code>--no-vscode</code> o <code>REPOS_NO_VSCODE=1</code>). Cuenta con <strong>3 secciones dedicadas en la Activity Bar</strong> (diseño nativo VS Code DX, sincronizadas en tiempo real con la consola al pulsar <code>t</code> y con pestaña central única garantizada): <strong>1) Repos DX · Circuito</strong> con barra compacta de 2 filas, drawers plegables de acciones agrupadas (<code>⚡</code>) y filtros (<code>⌕</code>), grafo SVG de pistas y badges <code>+N nuevos</code> / <code>⚙ infra</code>; <strong>2) Repos DX · PR Kanban</strong> en el lateral y en la vista central de 4 columnas (<code>Borradores</code>, <code>En proceso</code>, <code>En revisión</code>, <code>Asignados a mí</code>) destacando la rama activa (<code>● Rama actual</code>); y <strong>3) Repos DX · Visor y Comparador PR</strong> con barra lateral de commits/archivos, breadcrumbs nativos, modos <strong>◎ Guía Fantasma</strong>, <strong>⇄ Lado a Lado</strong> y guía inline/hover dentro de <code>vscode.diff</code>.</p>
+              <p>Se instala y auto-actualiza automáticamente junto a <code>repos</code> en VS Code, Cursor, Windsurf, Antigravity y VSCodium (desactivable con <code>--no-vscode</code> o <code>REPOS_NO_VSCODE=1</code>). Cuenta con <strong>2 secciones unificadas en la Activity Bar</strong> (diseño nativo VS Code DX, sincronizadas en tiempo real con la consola al pulsar <code>t</code>, con pestaña central única garantizada y sincronización automática de <strong>Source Control</strong> vía API de <code>vscode.git</code>): <strong>1) Repos DX · Circuito</strong> con barra compacta de 2 filas, drawers plegables de acciones agrupadas (<code>⚡</code>) y filtros (<code>⌕</code>), grafo SVG de pistas y badges <code>+N nuevos</code> / <code>⚙ infra</code>; y <strong>2) Repos DX · Pull Requests</strong> que abre el Tablero Kanban en 4 columnas (<code>Borradores</code>, <code>En proceso</code>, <code>En revisión</code>, <code>Asignados a mí</code>), modal DX nativo de creación <strong>Nueva Rama + PR borrador</strong>, vista dedicada de límite de API de GitHub con contador en vivo, indicador flotante no bloqueante al integrar PRs, y transforma automáticamente la barra lateral en el <strong>Comparador PR</strong> (commits, archivos <code>Visto ✓</code>, <strong>◎ Guía Fantasma</strong>, <strong>⇄ Lado a Lado</strong> y guía inline/hover dentro de <code>vscode.diff</code>).</p>
               <pre class="doc-code"><code>bun run build:vscode                                    # Compila y empaqueta dist/repos-vscode.vsix
 code --install-extension dist/repos-vscode.vsix --force  # Instalación manual inmediata</code></pre>
             </div>

@@ -52,6 +52,7 @@ import { buildFixActionsForReport, diagnoseRepository } from '../core/doctor.ts'
 import { writeDxContext } from '../core/dxContext.ts';
 import { git, gitOut, openInteractiveShell, writeCdTarget } from '../core/exec.ts';
 import { runNxRootInstallSync, triggerNxAutoInstall } from '../core/nx.ts';
+import { createCliProgress, withCliProgress } from '../core/progress.ts';
 import {
   readSelfUpdateState,
   runSelfUpdate,
@@ -72,6 +73,7 @@ import {
 } from '../core/prs.ts';
 import {
   applyRepoSelection,
+  applyRepoSelectionAsync,
   executeCleanRepos,
   findCleanCandidates,
   getRepoDashboardRows,
@@ -84,6 +86,7 @@ import {
   syncAllBranchesAcrossRepos,
   syncWorkRepos,
   updateCloudRegistry,
+  updateCloudRegistryAsync,
 } from '../core/repos.ts';
 import {
   checkPrerequisites,
@@ -499,11 +502,13 @@ export function buildProgram(): Command {
         }
       }
 
-      const result = executeCommitAndPush(ctx, repoDir, branch, parsed.message, {
-        noHooks: cmdOpts.hooks === false,
-        nonInteractive: !tty,
-        quiet: rt.quiet || rt.json,
-      });
+      const result = await withCliProgress(rt, `Commiteando y subiendo a ${branch}`, () =>
+        executeCommitAndPush(ctx, repoDir, branch, parsed.message, {
+          noHooks: cmdOpts.hooks === false,
+          nonInteractive: !tty,
+          quiet: rt.quiet || rt.json,
+        })
+      );
 
       const lines = [
         fmt.green(`✓ ${result.committedCount} archivo(s) subidos a ${result.branch} ("${result.message}").`),
@@ -532,16 +537,18 @@ export function buildProgram(): Command {
     .description('Traer cambios remotos de la rama actual, ejecutar auto-repo.json y commands_down')
     .option('--no-install', 'Omitir instalacion de paquetes de auto-repo.json')
     .option('--no-hooks', 'Omitir commands_down de auto.json')
-    .action((cmdOpts) => {
+    .action(async (cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
-      const { repoDir } = requireRepo(ctx);
-      const result = pullBranch(repoDir, {
-        noInstall: cmdOpts.install === false,
-        noHooks: cmdOpts.hooks === false,
-        nonInteractive: !isTtyAvailable(rt),
-        quiet: rt.quiet || rt.json,
-      });
+      const { repoDir, repoName } = requireRepo(ctx);
+      const result = await withCliProgress(rt, 'Actualizando rama desde origin', () =>
+        pullBranch(repoDir, {
+          noInstall: cmdOpts.install === false,
+          noHooks: cmdOpts.hooks === false,
+          nonInteractive: !isTtyAvailable(rt),
+          quiet: rt.quiet || rt.json,
+        })
+      );
       const lines = [fmt.green(`✓ Rama "${result.branch}" actualizada desde origin.`)];
       if (result.installedManager) lines.push(fmt.dim(`  auto-repo: ${result.installedManager}`));
       if (result.hooksRun.length) lines.push(fmt.dim(`  commands_down: ${result.hooksRun.join(', ')}`));
@@ -625,14 +632,16 @@ export function buildProgram(): Command {
         throw new ReposError(`Estrategia --on-conflict invalida: "${onConflict}". Usa abort, theirs u ours.`, EXIT_USAGE);
       }
 
-      const result = syncBranchToTarget(ctx, repoDir, {
-        targetBranch: target,
-        mode,
-        fromBranch: cmdOpts.from,
-        allowDirty: Boolean(cmdOpts.allowDirty),
-        onConflict,
-        nonInteractive: !tty,
-      });
+      const result = await withCliProgress(rt, `Sincronizando cambios hacia origin/${target} (${mode})`, () =>
+        syncBranchToTarget(ctx, repoDir, {
+          targetBranch: target,
+          mode,
+          fromBranch: cmdOpts.from,
+          allowDirty: Boolean(cmdOpts.allowDirty),
+          onConflict,
+          nonInteractive: !tty,
+        })
+      );
 
       const msg =
         result.mode === 'merge'
@@ -834,7 +843,7 @@ export function buildProgram(): Command {
     .action(async (cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
-      const { repoDir } = requireRepo(ctx);
+      const { repoDir, repoName } = requireRepo(ctx);
       const tty = isTtyAvailable(rt) && !rt.json;
 
       if (tty && !cmdOpts.fix) {
@@ -843,7 +852,9 @@ export function buildProgram(): Command {
         return;
       }
 
-      const report = diagnoseRepository(ctx, repoDir, { skipNetwork: cmdOpts.network === false });
+      const report = await withCliProgress(rt, `Diagnosticando ${repoName}`, () =>
+        diagnoseRepository(ctx, repoDir, { skipNetwork: cmdOpts.network === false })
+      );
       const actions = buildFixActionsForReport(ctx, report);
 
       if (cmdOpts.fix) {
@@ -927,16 +938,18 @@ export function buildProgram(): Command {
           prBody = input.body;
         }
 
-        const res = createBranch(ctx, repoDir, {
-          branch: name,
-          message: cmdOpts.message,
-          base: cmdOpts.base,
-          prTitle,
-          prBody,
-          prBodyFile,
-          noPr: cmdOpts.pr === false,
-          nonInteractive: !tty,
-        });
+        const res = await withCliProgress(rt, `Creando rama "${name}" y PR borrador`, () =>
+          createBranch(ctx, repoDir, {
+            branch: name,
+            message: cmdOpts.message,
+            base: cmdOpts.base,
+            prTitle,
+            prBody,
+            prBodyFile,
+            noPr: cmdOpts.pr === false,
+            nonInteractive: !tty,
+          })
+        );
 
         const lines = [fmt.green(`✓ Rama "${res.branch}" creada desde "${res.base}" y publicada en origin.`)];
         if (res.dirtyWarning) lines.push(fmt.yellow('Aviso: habia cambios locales sin stage; se mantienen en el arbol.'));
@@ -978,7 +991,9 @@ export function buildProgram(): Command {
           if (!confirmed) return;
         }
 
-        const res = deleteBranch(ctx, repoDir, name, { nonInteractive: !tty });
+        const res = await withCliProgress(rt, `Eliminando rama "${name}"`, () =>
+          deleteBranch(ctx, repoDir, name, { nonInteractive: !tty })
+        );
         emitOutput(
           rt,
           res,
@@ -1125,26 +1140,32 @@ export function buildProgram(): Command {
         }
         if (cmdOpts.merge) {
           const pr = findPr(cmdOpts.merge);
-          const res = integratePr(ctx, repoDir, pr, {
-            title: cmdOpts.title,
-            body: cmdOpts.body,
-            bodyFile: cmdOpts.bodyFile,
-            nonInteractive: !tty,
-            quiet: rt.quiet || rt.json,
-          });
+          const res = await withCliProgress(rt, `Integrando PR #${pr.number} (squash)`, () =>
+            integratePr(ctx, repoDir, pr, {
+              title: cmdOpts.title,
+              body: cmdOpts.body,
+              bodyFile: cmdOpts.bodyFile,
+              nonInteractive: !tty,
+              quiet: rt.quiet || rt.json,
+            })
+          );
           emitOutput(rt, res, fmt.green(`✓ PR #${res.number} integrado en "${res.base}" y rama "${res.head}" eliminada.`));
           return;
         }
         if (cmdOpts.return) {
           if (!cmdOpts.reason) throw new ReposError('Al usar --return debes indicar --reason "<motivo>".', EXIT_USAGE);
           const pr = findPr(cmdOpts.return);
-          const res = returnPr(repoDir, pr, me, cmdOpts.reason, !tty);
+          const res = await withCliProgress(rt, `Devolviendo PR #${pr.number}`, () =>
+            returnPr(repoDir, pr, me, cmdOpts.reason, !tty)
+          );
           emitOutput(rt, res, fmt.green(`✓ PR #${res.number} devuelto${res.author ? ` a @${res.author}` : ''}.`));
           return;
         }
         if (cmdOpts.reject) {
           const pr = findPr(cmdOpts.reject);
-          const res = rejectPr(repoDir, pr, cmdOpts.reason, !tty);
+          const res = await withCliProgress(rt, `Rechazando PR #${pr.number}`, () =>
+            rejectPr(repoDir, pr, cmdOpts.reason, !tty)
+          );
           emitOutput(rt, res, fmt.green(`✓ PR #${res.number} rechazado y cerrado.`));
           return;
         }
@@ -1179,11 +1200,15 @@ export function buildProgram(): Command {
           return;
         }
 
-        const { me, prs } = listReturnedPrs(repoDir, !tty);
+        const { me, prs } = await withCliProgress(rt, `Consultando PRs devueltos en ${repoName}`, () =>
+          listReturnedPrs(repoDir, !tty)
+        );
         if (cmdOpts.resume) {
           const n = Number(cmdOpts.resume);
           const pr = prs.find((p) => p.number === n) || viewPr(repoDir, String(cmdOpts.resume), !tty);
-          const res = resumeReturnedPr(ctx, repoDir, pr, me, { comment: cmdOpts.comment, nonInteractive: !tty });
+          const res = await withCliProgress(rt, `Retomando PR #${pr.number}`, () =>
+            resumeReturnedPr(ctx, repoDir, pr, me, { comment: cmdOpts.comment, nonInteractive: !tty })
+          );
           emitOutput(rt, res, fmt.green(`✓ PR #${res.number} (${res.head}) retomado y activo.`));
           return;
         }
@@ -1381,7 +1406,7 @@ export function buildProgram(): Command {
     .action((prArg?: string) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
-      const { repoDir } = requireRepo(ctx);
+      const { repoDir, repoName } = requireRepo(ctx);
       const pr = viewPr(repoDir, prArg, !isTtyAvailable(rt));
       const lines = [
         `${fmt.bold(`#${pr.number} ${pr.title}`)} [${pr.state}${pr.isDraft ? '/DRAFT' : ''}]`,
@@ -1521,10 +1546,21 @@ export function buildProgram(): Command {
       const next = new Set(state.work);
       for (const r of toAdd) next.add(r);
       for (const r of toRemove) next.delete(r);
-      const res = applyRepoSelection(ctx, [...next], {
-        nonInteractive: !tty,
-        quiet: rt.quiet || rt.json,
-      });
+      const res = tty
+        ? await withCliProgress(
+            rt,
+            'Aplicando selección de repos',
+            (bar) =>
+              applyRepoSelectionAsync(ctx, [...next], (line) => {
+                bar.setDetail(line.replace(/^[→✓✖•⚠]\s*/, ''));
+                if (line.startsWith('✓') || line.startsWith('✖')) bar.increment();
+              }),
+            toAdd.length > 0 ? toAdd.length : undefined
+          )
+        : applyRepoSelection(ctx, [...next], {
+            nonInteractive: !tty,
+            quiet: rt.quiet || rt.json,
+          });
       emitOutput(
         rt,
         res,
@@ -1564,12 +1600,17 @@ export function buildProgram(): Command {
   program
     .command('update')
     .description('Actualizar catalogo de repositorios de la organizacion desde GitHub')
-    .action(() => {
+    .action(async () => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
       requireOrg(ctx);
       ensureInitializedState(ctx);
-      const res = updateCloudRegistry(ctx, { nonInteractive: !isTtyAvailable(rt) });
+      const tty = isTtyAvailable(rt) && !rt.json;
+      const res = tty
+        ? await withCliProgress(rt, `Actualizando catálogo de ${ctx.config.org}`, () =>
+            updateCloudRegistryAsync(ctx)
+          )
+        : updateCloudRegistry(ctx, { nonInteractive: !isTtyAvailable(rt) });
       if (!res.ok) throw new ReposError(res.message, EXIT_ERROR, 'CLOUD_UPDATE_FAILED');
       emitOutput(rt, res, res.message);
     });
@@ -1601,7 +1642,16 @@ export function buildProgram(): Command {
           if (!ok) return;
         }
 
-        const results = await syncAllBranchesAcrossRepos(ctx);
+        const localTotal = getRepoDashboardRows(ctx).filter((r) => r.downloaded).length;
+        const bar = createCliProgress(rt, 'Sync masivo · todas las ramas', localTotal > 0 ? localTotal : undefined);
+        let results: Awaited<ReturnType<typeof syncAllBranchesAcrossRepos>>;
+        try {
+          results = await syncAllBranchesAcrossRepos(ctx, {
+            onRepoDone: (r) => bar.increment(r.repo),
+          });
+        } finally {
+          bar.stop();
+        }
         const lines: string[] = [];
         for (const r of results) {
           if (!r.fetchOk) {
@@ -1625,7 +1675,21 @@ export function buildProgram(): Command {
         return;
       }
 
-      const results = await syncWorkRepos(ctx, { fetchOnly: Boolean(cmdOpts.fetchOnly) });
+      const localTotal = getRepoDashboardRows(ctx).filter((r) => r.downloaded).length;
+      const syncBar = createCliProgress(
+        rt,
+        cmdOpts.fetchOnly ? 'Fetching repos de trabajo' : 'Sincronizando repos de trabajo',
+        localTotal > 0 ? localTotal : undefined
+      );
+      let results: Awaited<ReturnType<typeof syncWorkRepos>>;
+      try {
+        results = await syncWorkRepos(ctx, {
+          fetchOnly: Boolean(cmdOpts.fetchOnly),
+          onResult: (r) => syncBar.increment(r.name),
+        });
+      } finally {
+        syncBar.stop();
+      }
       const lines = results.map((r) => {
         const paint = r.kind === 'ok' ? fmt.green : r.kind === 'info' ? fmt.cyan : r.kind === 'skip' ? fmt.yellow : fmt.red;
         return `  ${r.name.padEnd(24)} ${paint(r.message)}`;
@@ -1644,7 +1708,11 @@ export function buildProgram(): Command {
       const tty = isTtyAvailable(rt) && !rt.json;
 
       const cloud = ctx.config.org
-        ? updateCloudRegistry(ctx, { nonInteractive: !tty })
+        ? tty
+          ? await withCliProgress(rt, `Verificando catálogo de ${ctx.config.org}`, () =>
+              updateCloudRegistryAsync(ctx)
+            )
+          : updateCloudRegistry(ctx, { nonInteractive: !tty })
         : { ok: true, state: loadState(ctx) || { work: [], known: [], focus: {} }, message: '' };
       const candidates = findCleanCandidates(ctx, cloud.state);
       if (!candidates.length) {
@@ -1692,15 +1760,17 @@ export function buildProgram(): Command {
     .option('--no-local', 'No incluir automaticamente otras extensiones locales (.vsix) no publicadas')
     .option('--no-settings', 'No trasladar settings/keybindings/tasks/snippets de .vscode al perfil')
     .option('--open', 'Abrir tambien el workspace con ese perfil para dejarlo aplicado por defecto')
-    .action((cmdOpts) => {
+    .action(async (cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
-      const res = installRecommendedExtensions(ctx, {
-        profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
-        noProfile: cmdOpts.profile === false,
-        includeLocal: cmdOpts.local !== false,
-        syncSettings: cmdOpts.settings !== false,
-      });
+      const res = await withCliProgress(rt, 'Sincronizando perfil y extensiones del editor', () =>
+        installRecommendedExtensions(ctx, {
+          profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
+          noProfile: cmdOpts.profile === false,
+          includeLocal: cmdOpts.local !== false,
+          syncSettings: cmdOpts.settings !== false,
+        })
+      );
       if (cmdOpts.open && res.editorAvailable) {
         openWorkspaceInEditor(ctx, {
           profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
@@ -1758,7 +1828,7 @@ export function buildProgram(): Command {
     .option('--profile <name>', 'Sobrescribir el nombre del perfil del editor (por defecto: org)')
     .option('--no-profile', 'Abrir sin aplicar el perfil de organizacion')
     .option('--no-settings', 'No trasladar la configuracion .vscode del repo raiz al perfil')
-    .action((repo: string | undefined, cmdOpts) => {
+    .action(async (repo: string | undefined, cmdOpts) => {
       const rt = getRuntime(program);
       const ctx = getCtx(rt);
       if (repo) {
@@ -1766,12 +1836,14 @@ export function buildProgram(): Command {
         emitOutput(rt, res, `Terminal cerrada (${res.label}).`);
         return;
       }
-      const msg = openWorkspaceInEditor(ctx, {
-        newWindow: Boolean(cmdOpts.newWindow),
-        profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
-        noProfile: cmdOpts.profile === false,
-        syncSettings: cmdOpts.settings !== false,
-      });
+      const msg = await withCliProgress(rt, 'Preparando perfil y abriendo workspace', () =>
+        openWorkspaceInEditor(ctx, {
+          newWindow: Boolean(cmdOpts.newWindow),
+          profileOverride: typeof cmdOpts.profile === 'string' ? cmdOpts.profile : undefined,
+          noProfile: cmdOpts.profile === false,
+          syncSettings: cmdOpts.settings !== false,
+        })
+      );
       emitOutput(
         rt,
         {
@@ -1927,7 +1999,7 @@ export function buildProgram(): Command {
       const rt = getRuntime(program);
       const yes = rt.yes || Boolean(cmdOpts.yes);
       const ctx = getCtx(rt);
-      const { repoDir } = requireRepo(ctx);
+      const { repoDir, repoName } = requireRepo(ctx);
       const a = createAutoTemplate(repoDir, yes);
       const r = createAutoRepoTemplate(repoDir, yes);
       if ((a.existed && !a.created) || (r.existed && !r.created)) {
@@ -1954,7 +2026,7 @@ export function buildProgram(): Command {
       const rt = getRuntime(program);
       const yes = rt.yes || Boolean(cmdOpts.yes);
       const ctx = getCtx(rt);
-      const { repoDir } = requireRepo(ctx);
+      const { repoDir, repoName } = requireRepo(ctx);
       const r = createAutoRepoTemplate(repoDir, yes);
       if (r.existed && !r.created) {
         throw new ReposError('auto-repo.json ya existe. Usa -y para sobrescribir.', EXIT_ERROR, 'FILE_EXISTS');
@@ -2403,11 +2475,16 @@ export function buildProgram(): Command {
     .option('-f, --force', 'Reinstalar incluso si ya estas en la ultima version')
     .action(async (opts: { check?: boolean; force?: boolean }) => {
       const rt = getRuntime(program);
-      const res = await runSelfUpdate({
-        checkOnly: Boolean(opts.check),
-        force: Boolean(opts.force),
-        silent: false,
-      });
+      const res = await withCliProgress(
+        rt,
+        opts.check ? 'Comprobando última versión de repos' : 'Actualizando repos y extensión VS Code',
+        () =>
+          runSelfUpdate({
+            checkOnly: Boolean(opts.check),
+            force: Boolean(opts.force),
+            silent: false,
+          })
+      );
       const state = readSelfUpdateState();
       if (res.error) {
         throw new ReposError(res.error, EXIT_ERROR, 'SELF_UPDATE_FAILED', res);

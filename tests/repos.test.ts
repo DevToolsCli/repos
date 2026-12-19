@@ -1008,6 +1008,230 @@ process.exit(0);
       else process.env.REPOS_EDITOR_USER_DIR = prevUserDir;
     }
   });
+
+  test('VS Code DX PR board stays below GitHub GraphQL 500k node limit, maps assigned PRs, and discovers deeply focused sub-repos', async () => {
+    const {
+      PR_BOARD_GRAPHQL_QUERY,
+      PR_BOARD_QUERY_ATTEMPTS,
+      mapRawPrToBoardCard,
+      mapRestPrToBoardCard,
+      parseGithubRemoteSlug,
+      discoverWorkspaceRepos,
+    } = await import('../vscode-extension/src/gitBridge.ts');
+
+    // 1. 1-point GraphQL query uses `commits { totalCount }` (never `authors(first: 100)`), and fallback attempts drop `commits`
+    expect(PR_BOARD_GRAPHQL_QUERY).toContain('commits { totalCount }');
+    expect(PR_BOARD_GRAPHQL_QUERY).toContain('comments { totalCount }');
+    expect(PR_BOARD_GRAPHQL_QUERY).not.toContain('authors(');
+    expect(PR_BOARD_QUERY_ATTEMPTS.every((a) => !a.fields.split(',').includes('commits'))).toBe(true);
+
+    // 1b. Remote URL parser extracts host/owner/repo locally with 0 API calls
+    expect(parseGithubRemoteSlug('https://github.com/navi-flotip/frontend-web.git')).toEqual({
+      host: 'github.com',
+      owner: 'navi-flotip',
+      repo: 'frontend-web',
+    });
+    expect(parseGithubRemoteSlug('git@github.com:DevToolsCli/repos.git')).toEqual({
+      host: 'github.com',
+      owner: 'DevToolsCli',
+      repo: 'repos',
+    });
+
+    // 1c. REST fallback maps GitHub REST PR payload accurately into `assigned` column
+    const restCard = mapRestPrToBoardCard(
+      { name: 'frontend-web', dir: '/tmp/ws/frontend-web' },
+      {
+        number: 11,
+        title: 'Renombramiento de componente a page login',
+        body: '',
+        draft: false,
+        state: 'open',
+        head: { ref: 'fix/page-login-rename' },
+        base: { ref: 'main' },
+        user: { login: 'Tsurematsu' },
+        assignees: [{ login: 'revolt3user' }],
+        requested_reviewers: [{ login: 'revolt3user' }],
+        updated_at: '2026-12-19T16:02:34Z',
+        html_url: 'https://github.com/navi-flotip/frontend-web/pull/11',
+      },
+      'revolt3user'
+    );
+    expect(restCard.assignedToMe).toBe(true);
+    expect(restCard.column).toBe('assigned');
+    expect(restCard.headRefName).toBe('fix/page-login-rename');
+
+    // 2. Open PR authored by another user and assigned/review-requested to `revolt3user` lands in `assigned`
+    const card = mapRawPrToBoardCard(
+      { name: 'frontend-web', dir: '/tmp/ws/frontend-web' },
+      {
+        number: 11,
+        title: 'Renombramiento de componente a page login',
+        body: '',
+        headRefName: 'fix/page-login-rename',
+        baseRefName: 'main',
+        author: { login: 'Tsurematsu' },
+        isDraft: false,
+        state: 'OPEN',
+        reviewDecision: '',
+        statusCheckRollup: [],
+        mergeable: 'MERGEABLE',
+        assignees: [{ login: 'Revolt3User' }],
+        reviewRequests: [{ login: 'revolt3user' }],
+        additions: 14,
+        deletions: 10,
+        changedFiles: 7,
+        commits: [{ oid: 'abc' }, { oid: 'def' }],
+        comments: [{ id: '1' }],
+        updatedAt: '2026-12-19T16:02:34Z',
+        url: 'https://github.com/org/frontend-web/pull/11',
+      },
+      'revolt3user'
+    );
+    expect(card.assignedToMe).toBe(true);
+    expect(card.column).toBe('assigned');
+    expect(card.commitsCount).toBe(2);
+    expect(card.commentsCount).toBe(1);
+
+    // 3. Deeply focused subfolder (e.g. frontend-web/packages/page-login) resolves repo and sibling sub-repos under repos.config.json
+    const deepWs = path.join(tmpBase, 'deep-focus-dx');
+    const feRepo = path.join(deepWs, 'frontend-web');
+    const apiRepo = path.join(deepWs, 'api-auth');
+    const focusedSub = path.join(feRepo, 'packages', 'page-login');
+    fs.mkdirSync(focusedSub, { recursive: true });
+    fs.mkdirSync(apiRepo, { recursive: true });
+    fs.writeFileSync(path.join(deepWs, 'repos.config.json'), JSON.stringify({ org: 'acme' }));
+    run('git', ['init', '-b', 'main'], feRepo);
+    run('git', ['init', '-b', 'main'], apiRepo);
+
+    const discovered = discoverWorkspaceRepos([focusedSub]);
+    expect(discovered.map((r) => r.name)).toEqual(['api-auth', 'frontend-web']);
+
+    // 4. Native DX Create Branch + PR metadata & CLI arg builder
+    const { inspectRepoBranchesForCreate, buildCreateBranchArgs } = await import(
+      '../vscode-extension/src/gitBridge.ts'
+    );
+    fs.writeFileSync(path.join(feRepo, 'index.ts'), 'export const a = 1;\n');
+    run('git', ['config', 'user.email', 'test@example.com'], feRepo);
+    run('git', ['config', 'user.name', 'Test User'], feRepo);
+    run('git', ['add', '-A'], feRepo);
+    run('git', ['commit', '-m', 'chore/init'], feRepo);
+    run('git', ['branch', 'develop'], feRepo);
+
+    const brMeta = inspectRepoBranchesForCreate(feRepo);
+    expect(brMeta.currentBranch).toBe('main');
+    expect(brMeta.branches).toEqual(['main', 'develop']);
+    expect(brMeta.hasStagedChanges).toBe(false);
+    expect(brMeta.commitSeparator).toBe('/');
+
+    const cliArgs = buildCreateBranchArgs({
+      repoDir: feRepo,
+      branch: 'feat/native-dx-pr',
+      baseBranch: 'develop',
+      prTitle: 'Native DX PR creation',
+      prBody: 'Ticket TUS-99',
+      commitMessage: 'chore/init native dx pr',
+    });
+    expect(cliArgs).toEqual([
+      'new',
+      'branch',
+      'feat/native-dx-pr',
+      '--non-interactive',
+      '--json',
+      '--base',
+      'develop',
+      '--title',
+      'Native DX PR creation',
+      '--body',
+      'Ticket TUS-99',
+      '--message',
+      'chore/init native dx pr',
+    ]);
+
+    // 5. Rate-limit info builder computes earliest reset timestamp when blocked & degradedToRest when only GraphQL is empty
+    const { buildRateLimitInfo } = await import('../vscode-extension/src/gitBridge.ts');
+    const now = Date.now();
+    const blockedRl = buildRateLimitInfo({
+      blocked: true,
+      graphqlLimited: true,
+      restLimited: true,
+      core: { limit: 5000, remaining: 0, used: 5000, resetAt: now + 900_000 },
+      graphql: { limit: 5000, remaining: 0, used: 5000, resetAt: now + 400_000 },
+    });
+    expect(blockedRl.blocked).toBe(true);
+    expect(blockedRl.degradedToRest).toBe(false);
+    expect(blockedRl.resource).toBe('both');
+    expect(blockedRl.resetAt).toBe(now + 400_000);
+    expect(blockedRl.reason).toContain('GraphQL');
+
+    const degradedRl = buildRateLimitInfo({
+      blocked: false,
+      graphqlLimited: true,
+      restLimited: false,
+      core: { limit: 5000, remaining: 4980, used: 20, resetAt: now + 3_000_000 },
+      graphql: { limit: 5000, remaining: 0, used: 5000, resetAt: now + 600_000 },
+    });
+    expect(degradedRl.blocked).toBe(false);
+    expect(degradedRl.degradedToRest).toBe(true);
+    expect(degradedRl.resource).toBe('graphql');
+    expect(degradedRl.resetAt).toBe(now + 600_000);
+
+    // 6. All VS Code DX webview inline scripts must parse cleanly with zero template-escaping syntax errors
+    const vm = await import('node:vm');
+    const { buildPrBoardAndExplorerHtml } = await import('../vscode-extension/src/webviews/prBoardHtml.ts');
+    const { buildPrSidebarHtml } = await import('../vscode-extension/src/webviews/prSidebarHtml.ts');
+    const { buildCircuitSidebarHtml } = await import('../vscode-extension/src/webviews/circuitSidebarHtml.ts');
+    for (const html of [
+      buildPrBoardAndExplorerHtml('testnonce'),
+      buildPrSidebarHtml('testnonce'),
+      buildCircuitSidebarHtml('testnonce'),
+    ]) {
+      const m = html.match(/<script nonce="testnonce">([\s\S]*?)<\/script>/);
+      expect(m).not.toBeNull();
+      expect(() => new vm.Script(m![1])).not.toThrow();
+    }
+  });
+
+  test('CLI progress bar renders determinate/indeterminate bars cleanly and is a strict no-op in --json/non-TTY mode', async () => {
+    const {
+      createCliProgress,
+      isCliProgressEnabled,
+      renderProgressBarLine,
+      withCliProgress,
+    } = await import('../src/core/progress.ts');
+
+    const det = renderProgressBarLine({
+      label: 'Sincronizando repos',
+      current: 3,
+      total: 6,
+      frame: 0,
+      detail: 'frontend-web',
+      width: 10,
+    });
+    expect(det).toContain('Sincronizando repos');
+    expect(det).toContain('[█████░░░░░]');
+    expect(det).toContain('3/6 (50%)');
+    expect(det).toContain('frontend-web');
+
+    const ind = renderProgressBarLine({
+      label: 'Actualizando catálogo',
+      frame: 4,
+      elapsedSec: 3,
+      width: 12,
+    });
+    expect(ind).toContain('Actualizando catálogo');
+    expect(ind).toContain('3s');
+    expect(ind).toMatch(/\[[─━]{12}\]/);
+
+    // Must never activate in --json, --quiet, or --non-interactive modes
+    expect(isCliProgressEnabled({ json: true, quiet: false, nonInteractive: false })).toBe(false);
+    expect(isCliProgressEnabled({ json: false, quiet: true, nonInteractive: false })).toBe(false);
+    expect(isCliProgressEnabled({ json: false, quiet: false, nonInteractive: true })).toBe(false);
+
+    const bar = createCliProgress({ json: true, quiet: false, nonInteractive: false }, 'Test', 5);
+    expect(bar.active).toBe(false);
+    const val = await withCliProgress({ json: true, quiet: false, nonInteractive: false }, 'Test', () => 42);
+    expect(val).toBe(42);
+  });
 });
 
 describe('compiled repos binary (non-TTY integration)', () => {
@@ -1051,6 +1275,8 @@ describe('compiled repos binary (non-TTY integration)', () => {
     expect(parsed.ok).toBe(true);
     expect(parsed.data.existingSubReposExcluded).toContain('sub-service');
     expect(fs.existsSync(path.join(wsDir, 'repos.config.json'))).toBe(true);
+    const wsJson = JSON.parse(fs.readFileSync(path.join(wsDir, 'unified-ws.code-workspace'), 'utf8'));
+    expect(wsJson.settings['git.openRepositoryInParentFolders']).toBe('always');
 
     // Ensure git status in parent does NOT show sub-service as untracked!
     const status = run('git', ['status', '--porcelain'], wsDir);

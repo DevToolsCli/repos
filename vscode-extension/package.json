@@ -2,7 +2,7 @@
   "name": "devtoolscli-repos",
   "displayName": "repos DX — Multi-Repo Circuit Graph & Smart PR Explorer",
   "description": "Panel DX en la barra lateral de VS Code con grafo de ramas/commits/PR en forma de circuito (compatible con multi-root .code-workspace), tablero Kanban de PRs nativo y explorador granular con ventanas fantasma.",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "publisher": "devtoolscli",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -46,13 +46,8 @@
         },
         {
           "id": "repos-pr-board",
-          "title": "Repos DX · PR Kanban",
+          "title": "Repos DX · Pull Requests",
           "icon": "media/kanban-icon.svg"
-        },
-        {
-          "id": "repos-pr-review",
-          "title": "Repos DX · Visor y Comparador PR",
-          "icon": "media/review-icon.svg"
         }
       ]
     },
@@ -69,16 +64,8 @@
         {
           "type": "webview",
           "id": "repos.prSidebarView",
-          "name": "Tablero Kanban de PRs",
-          "contextualTitle": "Repos DX · PR Kanban"
-        }
-      ],
-      "repos-pr-review": [
-        {
-          "type": "webview",
-          "id": "repos.prReviewSidebarView",
-          "name": "Visor PR · Commits y Cambios",
-          "contextualTitle": "Repos DX · Visor PR"
+          "name": "Pull Requests · Comparador",
+          "contextualTitle": "Repos DX · Pull Requests"
         }
       ]
     },
@@ -129,6 +116,12 @@
         "title": "Gestionar focus de carpeta",
         "category": "Repos DX",
         "icon": "$(target)"
+      },
+      {
+        "command": "repos.syncSourceControl",
+        "title": "Sincronizar Source Control (Git)",
+        "category": "Repos DX",
+        "icon": "$(repo-sync)"
       }
     ],
     "menus": {
@@ -138,14 +131,16 @@
           "group": "repos@1"
         }
       ],
+      "scm/title": [
+        {
+          "command": "repos.syncSourceControl",
+          "group": "navigation@99"
+        }
+      ],
       "editor/title": [
         {
           "command": "repos.openPrBoard",
           "group": "navigation@1"
-        },
-        {
-          "command": "repos.openPrReview",
-          "group": "navigation@2"
         }
       ],
       "view/title": [
@@ -162,11 +157,6 @@
         {
           "command": "repos.openPrBoard",
           "when": "view == repos.prSidebarView",
-          "group": "navigation@1"
-        },
-        {
-          "command": "repos.openPrReview",
-          "when": "view == repos.prReviewSidebarView",
           "group": "navigation@1"
         }
       ]

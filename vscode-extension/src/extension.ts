@@ -6,10 +6,13 @@ import * as vscode from 'vscode';
 import {
   checkoutBranchInRepo,
   cherryPickCommitInRepo,
+  createBranchWithPrViaRepos,
+  CreateBranchWithPrInput,
   DiscoveredRepo,
   discoverWorkspaceRepos,
   dxContextFilePath,
   executePrActionViaRepos,
+  inspectRepoBranchesForCreate,
   loadPrBoardData,
   loadPrDetailData,
   loadRepoCircuitData,
@@ -17,6 +20,7 @@ import {
   postInlinePrComment,
   postPrComment,
   PrBoardCard,
+  PrBoardPayload,
   PrDetailPayload,
   readDxContext,
   resolveGitRepoDirForPath,
@@ -25,7 +29,6 @@ import {
 import { SmartFileAnalysis } from './diffAnalyzer.ts';
 import { buildCircuitSidebarHtml } from './webviews/circuitSidebarHtml.ts';
 import { buildPrBoardAndExplorerHtml } from './webviews/prBoardHtml.ts';
-import { buildPrReviewSidebarHtml } from './webviews/prReviewSidebarHtml.ts';
 import { buildPrSidebarHtml } from './webviews/prSidebarHtml.ts';
 
 function makeNonce(): string {
@@ -100,7 +103,6 @@ export function activate(context: vscode.ExtensionContext): void {
   let activeRepoDir: string | null = null;
   let circuitView: vscode.WebviewView | null = null;
   let prSidebarView: vscode.WebviewView | null = null;
-  let prReviewSidebarView: vscode.WebviewView | null = null;
   let prPanel: vscode.WebviewPanel | null = null;
   let prPanelOpening: Promise<vscode.WebviewPanel> | null = null;
   let latestBoardCards: PrBoardCard[] = [];
@@ -112,6 +114,9 @@ export function activate(context: vscode.ExtensionContext): void {
   let seededNotifications = false;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let boardRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let scmSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let scmSyncInFlight: Promise<number> | null = null;
+  let gitStateSub: vscode.Disposable | null = null;
   const extraRepoDirs = new Set<string>();
   let lastDxUpdatedAt = 0;
   let lastObservedKey = '';
@@ -139,7 +144,15 @@ export function activate(context: vscode.ExtensionContext): void {
     const { dirs, wsFile } = getWorkspacePaths();
     repos = discoverWorkspaceRepos(dirs, wsFile, [...extraRepoDirs]);
     if (!activeRepoDir || !repos.some((r) => path.resolve(r.dir) === path.resolve(activeRepoDir!))) {
-      activeRepoDir = repos[0]?.dir || null;
+      let preferred: string | null = null;
+      for (const dir of dirs) {
+        const top = resolveGitRepoDirForPath(dir);
+        if (top && repos.some((r) => path.resolve(r.dir) === path.resolve(top))) {
+          preferred = top;
+          break;
+        }
+      }
+      activeRepoDir = preferred || repos[0]?.dir || null;
     }
     return repos;
   };
@@ -272,15 +285,43 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const pushBoardData = async (opts: { syncRepoFilter?: boolean } = {}) => {
+  let boardFetchInFlight: Promise<PrBoardPayload> | null = null;
+  let lastBoardFetch: { data: PrBoardPayload; at: number; key: string } | null = null;
+
+  const pushBoardData = async (opts: { syncRepoFilter?: boolean; force?: boolean } = {}) => {
     refreshReposDiscovery();
-    const raw = await loadPrBoardData(repos);
+    const repoKey = repos.map((r) => r.dir).join('|');
+    let raw: PrBoardPayload;
+
+    if (!opts.force && lastBoardFetch && lastBoardFetch.key === repoKey && Date.now() - lastBoardFetch.at < 6000) {
+      raw = { ...lastBoardFetch.data, repos };
+    } else if (!opts.force && boardFetchInFlight) {
+      raw = await boardFetchInFlight;
+    } else {
+      const p = loadPrBoardData(repos, { force: Boolean(opts.force) }).then((res) => {
+        lastBoardFetch = { data: res, at: Date.now(), key: repoKey };
+        return res;
+      });
+      boardFetchInFlight = p;
+      try {
+        raw = await p;
+      } finally {
+        if (boardFetchInFlight === p) boardFetchInFlight = null;
+      }
+    }
+
     latestBoardCards = raw.cards || [];
+    if (raw.rateLimit?.blocked) {
+      prStatusBar.text = '$(clock) repos PRs (límite API)';
+    } else {
+      const assignedCount = latestBoardCards.filter((c) => c.assignedToMe).length;
+      prStatusBar.text =
+        assignedCount > 0 ? `$(git-pull-request) repos PRs (${assignedCount})` : '$(git-pull-request) repos PRs';
+    }
     const ctxMeta = buildActiveContextPayload(Boolean(opts.syncRepoFilter));
     const payload = { ...raw, ...ctxMeta };
     if (prPanel) prPanel.webview.postMessage({ type: 'boardData', payload });
     if (prSidebarView) prSidebarView.webview.postMessage({ type: 'boardData', payload });
-    if (prReviewSidebarView) prReviewSidebarView.webview.postMessage({ type: 'boardData', payload });
     return payload;
   };
 
@@ -288,10 +329,145 @@ export function activate(context: vscode.ExtensionContext): void {
     if (boardRefreshTimer) clearTimeout(boardRefreshTimer);
     boardRefreshTimer = setTimeout(() => {
       boardRefreshTimer = null;
-      if (prPanel || prSidebarView || prReviewSidebarView) {
+      if (prPanel || prSidebarView) {
         pushBoardData({ syncRepoFilter });
       }
     }, 350);
+  };
+
+  interface BuiltinGitRepository {
+    readonly rootUri: vscode.Uri;
+    status?: () => Promise<void>;
+  }
+  interface BuiltinGitApi {
+    readonly state?: 'uninitialized' | 'initialized';
+    readonly repositories?: BuiltinGitRepository[];
+    onDidChangeState?: (listener: (state: string) => void) => vscode.Disposable;
+    openRepository?: (root: vscode.Uri) => Promise<BuiltinGitRepository | null>;
+    getRepository?: (uri: vscode.Uri) => BuiltinGitRepository | null;
+  }
+  interface BuiltinGitExtension {
+    readonly enabled?: boolean;
+    getAPI?: (version: 1) => BuiltinGitApi;
+  }
+
+  const sameRepoPath = (a: string, b: string): boolean => {
+    const na = path.resolve(a);
+    const nb = path.resolve(b);
+    return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+  };
+
+  /**
+   * Synchronizes VS Code's built-in Source Control (`vscode.git`) with the actual Git top-level
+   * repositories of the currently open workspace folders (including focused subfolders like
+   * `frontend-web/packages/page-login`), preventing the "Open Repository" bug after `.code-workspace` rewrites.
+   */
+  const syncBuiltinGitScm = async (opts: { notify?: boolean } = {}): Promise<number> => {
+    if (scmSyncInFlight) return scmSyncInFlight;
+    const run = (async (): Promise<number> => {
+      try {
+        const { dirs } = getWorkspacePaths();
+        const targetRoots: string[] = [];
+        const addRoot = (candidate: string | null) => {
+          if (!candidate || !fs.existsSync(candidate)) return;
+          const resolved = path.resolve(candidate);
+          if (!targetRoots.some((t) => sameRepoPath(t, resolved))) {
+            targetRoots.push(resolved);
+          }
+        };
+
+        for (const dir of dirs) {
+          addRoot(resolveGitRepoDirForPath(dir));
+        }
+        if (targetRoots.length === 0 && activeRepoDir) {
+          addRoot(resolveGitRepoDirForPath(activeRepoDir));
+        }
+        if (targetRoots.length === 0) return 0;
+
+        const gitExt = vscode.extensions?.getExtension<BuiltinGitExtension>('vscode.git');
+        let gitApi: BuiltinGitApi | null = null;
+        if (gitExt) {
+          const exportsVal = gitExt.isActive ? gitExt.exports : await gitExt.activate();
+          if (exportsVal && exportsVal.enabled !== false && typeof exportsVal.getAPI === 'function') {
+            gitApi = exportsVal.getAPI(1);
+          }
+        }
+
+        if (gitApi && gitApi.state === 'uninitialized' && typeof gitApi.onDidChangeState === 'function' && !gitStateSub) {
+          gitStateSub = gitApi.onDidChangeState((st) => {
+            if (st === 'initialized') {
+              scheduleScmSync(150);
+            }
+          });
+        }
+
+        let openedCount = 0;
+        const currentRepos = gitApi?.repositories || [];
+
+        for (const rootDir of targetRoots) {
+          const existing = currentRepos.find((r) => r?.rootUri?.fsPath && sameRepoPath(r.rootUri.fsPath, rootDir));
+          if (existing) {
+            try {
+              if (typeof existing.status === 'function') await existing.status();
+            } catch {
+              /* ignore individual status refresh errors */
+            }
+            continue;
+          }
+
+          let opened: BuiltinGitRepository | null = null;
+          if (gitApi && typeof gitApi.openRepository === 'function') {
+            try {
+              opened = await gitApi.openRepository(vscode.Uri.file(rootDir));
+            } catch {
+              opened = null;
+            }
+          }
+          if (!opened) {
+            try {
+              await vscode.commands.executeCommand('git.openRepository', rootDir);
+              openedCount++;
+            } catch {
+              /* ignore if command unavailable */
+            }
+          } else {
+            openedCount++;
+            try {
+              if (typeof opened.status === 'function') await opened.status();
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+
+        if (opts.notify) {
+          const names = targetRoots.map((d) => path.basename(d)).join(', ');
+          vscode.window.showInformationMessage(
+            openedCount > 0
+              ? `Source Control sincronizado (${openedCount} repo(s) cargados: ${names}).`
+              : `Source Control actualizado (${names}).`
+          );
+        }
+        return openedCount;
+      } catch {
+        return 0;
+      }
+    })();
+
+    scmSyncInFlight = run;
+    try {
+      return await run;
+    } finally {
+      if (scmSyncInFlight === run) scmSyncInFlight = null;
+    }
+  };
+
+  const scheduleScmSync = (delayMs = 350) => {
+    if (scmSyncTimer) clearTimeout(scmSyncTimer);
+    scmSyncTimer = setTimeout(() => {
+      scmSyncTimer = null;
+      syncBuiltinGitScm();
+    }, delayMs);
   };
 
   const scheduleCircuitRefresh = () => {
@@ -299,7 +475,8 @@ export function activate(context: vscode.ExtensionContext): void {
     refreshTimer = setTimeout(() => {
       refreshTimer = null;
       pushCircuitData();
-      if (prPanel || prSidebarView || prReviewSidebarView) {
+      scheduleScmSync(150);
+      if (prPanel || prSidebarView) {
         emitContextSyncToPrViews(false);
         scheduleBoardRefresh(false);
       }
@@ -325,6 +502,7 @@ export function activate(context: vscode.ExtensionContext): void {
     updateFocusStatusBar();
     emitContextSyncToPrViews(Boolean(opts.syncRepoFilter || repoChanged));
     pushCircuitData();
+    scheduleScmSync(250);
     scheduleBoardRefresh(Boolean(opts.syncRepoFilter || repoChanged));
   };
 
@@ -373,6 +551,8 @@ export function activate(context: vscode.ExtensionContext): void {
     currentReviewFileIdx = typeof opts.activeFileIdx === 'number' ? opts.activeFileIdx : 0;
     if (opts.compareMode) currentReviewCompareMode = opts.compareMode;
     cacheDetailAnalyses(detail);
+    const effectiveHideInner =
+      typeof opts.hideInnerSidebar === 'boolean' ? opts.hideInnerSidebar : Boolean(prSidebarView?.visible);
     if (prPanel) {
       prPanel.title = `Repos DX · PR #${detail.card.number}`;
       prPanel.webview.postMessage({
@@ -380,14 +560,15 @@ export function activate(context: vscode.ExtensionContext): void {
         payload: detail,
         activeFileIdx: currentReviewFileIdx,
         compareMode: currentReviewCompareMode,
-        hideInnerSidebar: opts.hideInnerSidebar,
+        hideInnerSidebar: effectiveHideInner,
       });
     }
-    if (prReviewSidebarView) {
-      prReviewSidebarView.webview.postMessage({
+    if (prSidebarView) {
+      prSidebarView.webview.postMessage({
         type: 'prDetailData',
         payload: detail,
         activeFileIdx: currentReviewFileIdx,
+        compareMode: currentReviewCompareMode,
       });
     }
     applyNativeDiffGuideDecorations();
@@ -414,17 +595,60 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!reason) return;
       text = reason;
     }
-    const res = await executePrActionViaRepos(getCliPath(), card.repoDir, action, card.number, text);
-    if (prPanel) {
-      prPanel.webview.postMessage({ type: 'toast', message: `${res.ok ? '✓' : '✖'} ${res.message}` });
-    } else if (res.ok) {
-      vscode.window.showInformationMessage(res.message);
-    } else {
-      vscode.window.showErrorMessage(res.message);
-    }
-    if (res.ok) {
-      await pushBoardData();
-      await pushCircuitData();
+
+    const emitActionState = (payload: Record<string, unknown>) => {
+      if (prPanel) prPanel.webview.postMessage({ type: 'prActionState', ...payload });
+      if (prSidebarView) prSidebarView.webview.postMessage({ type: 'prActionState', ...payload });
+    };
+
+    emitActionState({
+      status: 'running',
+      action,
+      prNumber: card.number,
+      repoName: card.repoName,
+      title: card.title,
+    });
+
+    try {
+      const res = await executePrActionViaRepos(getCliPath(), card.repoDir, action, card.number, text);
+      if (res.ok) {
+        if (action === 'merge' || action === 'reject') {
+          currentReviewDetail = null;
+          if (prPanel) {
+            prPanel.title = 'Repos DX · Pull Requests';
+            prPanel.webview.postMessage({ type: 'switchToBoard' });
+          }
+          if (prSidebarView) {
+            prSidebarView.webview.postMessage({ type: 'clearReviewDetail' });
+          }
+        }
+        await pushBoardData({ force: true });
+        await pushCircuitData();
+      }
+
+      emitActionState({
+        status: res.ok ? 'done' : 'error',
+        ok: res.ok,
+        action,
+        prNumber: card.number,
+        repoName: card.repoName,
+        message: res.message,
+      });
+
+      if (!prPanel) {
+        if (res.ok) vscode.window.showInformationMessage(res.message);
+        else vscode.window.showErrorMessage(res.message);
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || 'Error inesperado ejecutando la acción en el PR.');
+      emitActionState({
+        status: 'error',
+        ok: false,
+        action,
+        prNumber: card.number,
+        repoName: card.repoName,
+        message: msg,
+      });
     }
   };
 
@@ -460,11 +684,43 @@ export function activate(context: vscode.ExtensionContext): void {
     panel.webview.onDidReceiveMessage(async (msg) => {
       if (prPanel !== panel) return;
       if (msg.type === 'ready' || msg.type === 'refreshBoard') {
-        await pushBoardData();
+        const isManual = msg.type === 'refreshBoard';
+        await pushBoardData({ force: isManual });
+        if (isManual) pushCircuitData();
         return;
       }
-      if (msg.type === 'createNewPr' && msg.repoDir) {
-        runInReposTerminal(`${getCliPath()} new pr`, String(msg.repoDir));
+      if (msg.type === 'createNewPr') {
+        refreshReposDiscovery();
+        const targetRepo = (msg.repoDir ? String(msg.repoDir) : '') || activeRepoDir || repos[0]?.dir || '';
+        if (targetRepo) {
+          const meta = inspectRepoBranchesForCreate(targetRepo);
+          panel.webview.postMessage({ type: 'openCreatePrModal', meta, repos });
+        }
+        return;
+      }
+      if (msg.type === 'inspectRepoForCreatePr' && msg.repoDir) {
+        const meta = inspectRepoBranchesForCreate(String(msg.repoDir));
+        if (prPanel === panel) {
+          panel.webview.postMessage({ type: 'createPrRepoMeta', meta });
+        }
+        return;
+      }
+      if (msg.type === 'submitCreateBranchPr' && msg.payload) {
+        const input = msg.payload as CreateBranchWithPrInput;
+        const result = await createBranchWithPrViaRepos(getCliPath(), input);
+        if (result.ok) {
+          activeRepoDir = path.resolve(input.repoDir);
+          currentReviewDetail = null;
+          panel.title = 'Repos DX · Pull Requests';
+          if (prSidebarView) {
+            prSidebarView.webview.postMessage({ type: 'clearReviewDetail' });
+          }
+          await pushBoardData({ syncRepoFilter: true, force: true });
+          await pushCircuitData();
+        }
+        if (prPanel === panel) {
+          panel.webview.postMessage({ type: 'createBranchPrResult', result });
+        }
         return;
       }
       if (msg.type === 'loadPrDetail' && msg.card) {
@@ -477,13 +733,21 @@ export function activate(context: vscode.ExtensionContext): void {
       if (msg.type === 'reviewUiSync') {
         if (msg.mode === 'board') {
           panel.title = 'Repos DX · Pull Requests';
+          currentReviewDetail = null;
+          if (prSidebarView) {
+            prSidebarView.webview.postMessage({ type: 'clearReviewDetail' });
+          }
           return;
         }
         if (typeof msg.activeFileIdx === 'number') currentReviewFileIdx = msg.activeFileIdx;
-        if (prReviewSidebarView) {
-          prReviewSidebarView.webview.postMessage({
+        if (msg.compareMode === 'guide' || msg.compareMode === 'split') {
+          currentReviewCompareMode = msg.compareMode;
+        }
+        if (prSidebarView) {
+          prSidebarView.webview.postMessage({
             type: 'syncReviewUi',
             activeFileIdx: currentReviewFileIdx,
+            compareMode: currentReviewCompareMode,
             viewed: Array.isArray(msg.viewed) ? msg.viewed : undefined,
           });
         }
@@ -603,8 +867,12 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     } else {
       if (opts.showBoard !== false) {
+        currentReviewDetail = null;
         panel.title = 'Repos DX · Pull Requests';
         panel.webview.postMessage({ type: 'switchToBoard' });
+        if (prSidebarView) {
+          prSidebarView.webview.postMessage({ type: 'clearReviewDetail' });
+        }
       }
       await pushBoardData();
     }
@@ -732,8 +1000,9 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   };
 
-  // Panel 2 Sidebar companion inside its own Activity Bar section (`repos-pr-board`)
-  // Opening or switching to this Activity Bar section automatically displays the Kanban Board in the central VS Code editor area.
+  // Unified Pull Requests Sidebar (`repos-pr-board` -> `repos.prSidebarView`)
+  // Opens the central Kanban board automatically when activated, and switches seamlessly
+  // into the Commits & Changed Files comparator navigator as soon as a PR is opened.
   const prSidebarProvider: vscode.WebviewViewProvider = {
     resolveWebviewView(view) {
       prSidebarView = view;
@@ -743,51 +1012,43 @@ export function activate(context: vscode.ExtensionContext): void {
         if (prSidebarView === view) prSidebarView = null;
       });
       view.onDidChangeVisibility(() => {
-        if (view.visible) {
+        if (!view.visible) return;
+        if (currentReviewDetail) {
+          ensureSinglePrBoardPanel().then(() => {
+            if (currentReviewDetail) broadcastReviewDetail(currentReviewDetail, { activeFileIdx: currentReviewFileIdx, hideInnerSidebar: true });
+          });
+        } else {
           openPrBoardPanel(undefined, { showBoard: true });
         }
       });
       view.webview.onDidReceiveMessage(async (msg) => {
         if (msg.type === 'ready') {
-          await openPrBoardPanel(undefined, { showBoard: true });
+          if (currentReviewDetail) {
+            await pushBoardData();
+            broadcastReviewDetail(currentReviewDetail, { activeFileIdx: currentReviewFileIdx, hideInnerSidebar: true });
+          } else {
+            await openPrBoardPanel(undefined, { showBoard: true });
+          }
         } else if (msg.type === 'refresh') {
-          await pushBoardData();
+          await pushBoardData({ force: true });
+          if (currentReviewDetail) {
+            const detail = await loadPrDetailData(currentReviewDetail.card, currentReviewDetail.selectedCommitSha);
+            broadcastReviewDetail(detail, { activeFileIdx: currentReviewFileIdx, hideInnerSidebar: true });
+          }
         } else if (msg.type === 'openBoard') {
           await openPrBoardPanel(undefined, { showBoard: true });
         } else if (msg.type === 'createNewPr') {
           refreshReposDiscovery();
-          const target = (msg.repoDir ? String(msg.repoDir) : '') || activeRepoDir || repos[0]?.dir || process.cwd();
-          runInReposTerminal(`${getCliPath()} new pr`, target);
-        } else if (msg.type === 'openPrDetail' && msg.repoDir && msg.prNumber) {
-          await openPrBoardPanel({ repoDir: String(msg.repoDir), prNumber: Number(msg.prNumber) });
-        }
-      });
-    },
-  };
-
-  // Panel 3 Sidebar companion inside its own Activity Bar section (`repos-pr-review`)
-  // Provides native VS Code PR selector, commit navigator, and changed files list synced with the single central DX comparator.
-  const prReviewSidebarProvider: vscode.WebviewViewProvider = {
-    resolveWebviewView(view) {
-      prReviewSidebarView = view;
-      view.webview.options = { enableScripts: true };
-      view.webview.html = buildPrReviewSidebarHtml(makeNonce());
-      view.onDidDispose(() => {
-        if (prReviewSidebarView === view) prReviewSidebarView = null;
-      });
-      view.onDidChangeVisibility(() => {
-        if (view.visible) {
-          openPrReviewPanel({ hideInnerSidebar: true });
-        }
-      });
-      view.webview.onDidReceiveMessage(async (msg) => {
-        if (msg.type === 'ready') {
-          await openPrReviewPanel({ hideInnerSidebar: true });
-        } else if (msg.type === 'refresh') {
-          await openPrReviewPanel({ hideInnerSidebar: true });
-        } else if (msg.type === 'openBoard') {
-          await openPrBoardPanel(undefined, { showBoard: true });
-        } else if (msg.type === 'selectPr' && msg.repoDir && msg.prNumber) {
+          const target = (msg.repoDir ? String(msg.repoDir) : '') || activeRepoDir || repos[0]?.dir || '';
+          if (!target) {
+            vscode.window.showWarningMessage('No se detectó ningún repositorio Git en el workspace.');
+            return;
+          }
+          const panel = await ensureSinglePrBoardPanel();
+          await pushBoardData();
+          const meta = inspectRepoBranchesForCreate(target);
+          panel.webview.postMessage({ type: 'openCreatePrModal', meta, repos });
+        } else if ((msg.type === 'selectPr' || msg.type === 'openPrDetail') && msg.repoDir && msg.prNumber) {
           await openPrReviewPanel({
             repoDir: String(msg.repoDir),
             prNumber: Number(msg.prNumber),
@@ -854,7 +1115,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   };
 
-  // Live Git FileSystemWatchers for automatic circuit & PR branch sync
+  // Live Git FileSystemWatchers for automatic circuit, PR branch & Source Control sync
   const gitHeadWatcher = vscode.workspace.createFileSystemWatcher('**/.git/HEAD');
   const gitRefsWatcher = vscode.workspace.createFileSystemWatcher('**/.git/refs/**');
   gitHeadWatcher.onDidChange(scheduleCircuitRefresh);
@@ -862,6 +1123,22 @@ export function activate(context: vscode.ExtensionContext): void {
   gitRefsWatcher.onDidChange(scheduleCircuitRefresh);
   gitRefsWatcher.onDidCreate(scheduleCircuitRefresh);
   gitRefsWatcher.onDidDelete(scheduleCircuitRefresh);
+
+  // Watch the `.code-workspace` file itself so `repos focus` / `show` / `hide` re-syncs Source Control immediately
+  let wsFileWatchListener: (() => void) | null = null;
+  const currentWsFile = getWorkspacePaths().wsFile;
+  if (currentWsFile && fs.existsSync(currentWsFile)) {
+    wsFileWatchListener = () => {
+      scheduleScmSync(300);
+      // Secondary retry after VS Code finishes processing folder reload
+      setTimeout(() => syncBuiltinGitScm(), 1400);
+    };
+    try {
+      fs.watchFile(currentWsFile, { interval: 800, persistent: false }, wsFileWatchListener);
+    } catch {
+      wsFileWatchListener = null;
+    }
+  }
 
   // Live CLI <-> DX context file watcher (reacts immediately to `repos` TUI key `t`, `switch`, `focus`, `terminal`)
   const dxCtxPath = dxContextFilePath();
@@ -969,6 +1246,13 @@ export function activate(context: vscode.ExtensionContext): void {
         clearInterval(pollInterval);
         if (refreshTimer) clearTimeout(refreshTimer);
         if (boardRefreshTimer) clearTimeout(boardRefreshTimer);
+        if (scmSyncTimer) clearTimeout(scmSyncTimer);
+        if (gitStateSub) {
+          try { gitStateSub.dispose(); } catch { /* ignore */ }
+        }
+        if (wsFileWatchListener && currentWsFile) {
+          try { fs.unwatchFile(currentWsFile, wsFileWatchListener); } catch { /* ignore */ }
+        }
         if (dxFsWatcher) {
           try { dxFsWatcher.close(); } catch { /* ignore */ }
         }
@@ -993,12 +1277,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider('repos.prSidebarView', prSidebarProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.window.registerWebviewViewProvider('repos.prReviewSidebarView', prReviewSidebarProvider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
     vscode.commands.registerCommand('repos.openPrBoard', () => openPrBoardPanel(undefined, { showBoard: true })),
     vscode.commands.registerCommand('repos.openPrReview', () => openPrReviewPanel()),
     vscode.commands.registerCommand('repos.refreshCircuit', () => pushCircuitData()),
+    vscode.commands.registerCommand('repos.syncSourceControl', () => syncBuiltinGitScm({ notify: true })),
     vscode.commands.registerCommand('repos.openCopyExplorer', () => {
       refreshReposDiscovery();
       const target = activeRepoDir || repos[0]?.dir || process.cwd();
@@ -1067,6 +1349,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       pushCircuitData();
+      scheduleScmSync(250);
+      setTimeout(() => syncBuiltinGitScm(), 1500);
     }),
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       const autoFollow = vscode.workspace.getConfiguration('repos').get<boolean>('autoFollowActiveEditor', true);
@@ -1086,10 +1370,12 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
-  // Initial lightweight status-bar & console context setup
+  // Initial lightweight status-bar, console context & Source Control auto-sync
   refreshReposDiscovery();
   checkDxContextFile({ initial: true });
   updateFocusStatusBar();
+  scheduleScmSync(400);
+  setTimeout(() => syncBuiltinGitScm(), 2200);
 }
 
 export function deactivate(): void {
