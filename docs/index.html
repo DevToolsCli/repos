@@ -166,6 +166,46 @@
           </p>
         </div>
 
+        <!-- Mandatory prerequisites before installing -->
+        <div class="prereqs-box" role="region" aria-label="Requisitos previos obligatorios">
+          <div class="prereqs-head">
+            <span class="prereqs-badge">REQUISITOS PREVIOS</span>
+            <span>Antes de usar <code>repos</code>, asegúrate de tener instalados y configurados <strong>Git</strong> y <strong>GitHub CLI (<code>gh</code>)</strong>:</span>
+          </div>
+          <div class="prereqs-grid">
+            <div class="prereq-item">
+              <div class="prereq-top">
+                <strong>1. Git instalado y configurado</strong>
+                <div class="prereq-links">
+                  <a href="https://git-scm.com/downloads" target="_blank" rel="noopener">Descargar Git ↗</a>
+                  <a href="https://git-scm.com/book/es/v2/Inicio---Sobre-el-Control-de-Versiones-Configurando-Git-por-primera-vez" target="_blank" rel="noopener">Guía de configuración ↗</a>
+                </div>
+              </div>
+              <p>Configura tu nombre y correo global para poder crear commits y ramas:</p>
+              <div class="code-box code-box-compact">
+                <pre><code id="cmd-prereq-git">git config --global user.name "Tu Nombre"
+git config --global user.email "tu@correo.com"</code></pre>
+                <button class="copy-btn" data-copy="cmd-prereq-git">Copiar</button>
+              </div>
+            </div>
+
+            <div class="prereq-item">
+              <div class="prereq-top">
+                <strong>2. GitHub CLI (<code>gh</code>) con sesión iniciada</strong>
+                <div class="prereq-links">
+                  <a href="https://cli.github.com/" target="_blank" rel="noopener">Descargar gh ↗</a>
+                  <a href="https://cli.github.com/manual/gh_auth_login" target="_blank" rel="noopener">Docs gh auth ↗</a>
+                </div>
+              </div>
+              <p>Necesario para clonar catálogos de organización, gestionar Pull Requests y abrir el Kanban DX:</p>
+              <div class="code-box code-box-compact">
+                <pre><code id="cmd-prereq-gh">gh auth login</code></pre>
+                <button class="copy-btn" data-copy="cmd-prereq-gh">Copiar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Preferred / Recommended installation card (with shell integration included) -->
         <div class="install-primary-card">
           <div class="install-primary-head">

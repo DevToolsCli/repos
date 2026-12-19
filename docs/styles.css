@@ -602,7 +602,94 @@ code {
   letter-spacing: -0.01em;
 }
 
-/* ---------- Installation Card & Collapsed Alternatives ---------- */
+/* ---------- Installation Prerequisites, Primary Card & Collapsed Alternatives ---------- */
+.prereqs-box {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  margin-bottom: 18px;
+}
+
+.prereqs-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  margin-bottom: 14px;
+}
+
+.prereqs-head strong {
+  color: var(--text);
+}
+
+.prereqs-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+}
+
+.prereqs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.prereq-item {
+  background: var(--surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prereq-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.prereq-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.prereq-links a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.prereq-links a:hover {
+  text-decoration: underline;
+}
+
+.prereq-item p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.code-box-compact {
+  margin-top: auto;
+}
+
 .install-primary-card {
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -3094,6 +3181,7 @@ code {
     display: none;
   }
   .modes-grid,
+  .prereqs-grid,
   .manual-links,
   .spotlight-grid,
   .pricing-grid,
