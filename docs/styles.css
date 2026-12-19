@@ -451,6 +451,24 @@ code {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.hero-pricing {
+  padding: 48px 0 52px;
+}
+
+.hero-header {
+  max-width: 780px;
+  margin-bottom: 28px;
+}
+
+.hero-header .hero-lead {
+  max-width: 660px;
+  margin-bottom: 0;
+}
+
+.hero-pricing-grid {
+  margin-top: 8px;
+}
+
 .hero-inner {
   display: grid;
   grid-template-columns: 1.55fr 1fr;

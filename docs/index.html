@@ -45,11 +45,12 @@
         </a>
         <span class="brand-divider" aria-hidden="true"></span>
         <nav class="nav-links" aria-label="Navegación principal">
+          <a href="#planes">Planes</a>
           <a href="#instalacion">Instalación</a>
           <a href="#novedades">Novedades</a>
           <a href="#simulador">Simulador</a>
           <a href="#descripcion">Descripción</a>
-          <a href="#planes">Planes</a>
+          <a href="#comparativa">Comparativa</a>
         </nav>
       </div>
       <div class="topbar-actions">
@@ -95,36 +96,56 @@
       </div>
     </div>
 
-    <!-- Minimalist Hero -->
-    <section class="hero">
-      <div class="container hero-inner">
-        <div class="hero-copy">
-          <p class="eyebrow">DevToolsCli · npm y binarios para Linux y Windows</p>
+    <!-- Minimalist Hero + Plans & Pricing -->
+    <section id="planes" class="hero hero-pricing">
+      <div class="container">
+        <div class="hero-header">
+          <p class="eyebrow">DevToolsCli · Planes y precios · Open Source MIT</p>
           <h1>Gestiona múltiples repositorios, ramas y PRs desde una sola terminal.</h1>
           <p class="hero-lead">
-            CLI autocontenida construida con TypeScript, Ink y Bun. Combina una TUI compacta diseñada para terminales integradas con automatización completa sin TTY (<code>--json</code>).
+            Un solo plan transparente: <strong>gratis y open source para siempre</strong>. Sin asientos por desarrollador, sin muros de pago y sin dependencias en la nube.
           </p>
-          <div class="hero-cta">
-            <a href="#instalacion" class="btn btn-primary">Instalar ahora</a>
-            <a href="#simulador" class="btn btn-secondary">Probar simulador interactivo</a>
-          </div>
         </div>
-        <div class="hero-meta">
-          <div class="meta-item">
-            <span class="meta-label">Plataformas</span>
-            <span class="meta-value">Linux / WSL · macOS · Windows</span>
+
+        <div class="pricing-grid hero-pricing-grid">
+          <div class="pricing-card pricing-card-featured">
+            <div class="pricing-top">
+              <span class="pricing-tier">Community &amp; Teams</span>
+              <span class="badge-new">RECOMENDADO</span>
+            </div>
+            <div class="pricing-price">
+              <strong>$0</strong>
+              <span>/ desarrollador · MIT</span>
+            </div>
+            <p class="pricing-desc">Todas las funciones interactivas, extensión VS Code DX y modo sin TTY listas para equipos de cualquier tamaño.</p>
+            <ul class="pricing-list">
+              <li>Integración opcional con <strong>Linear</strong> (<code>repos linear</code>, Backlog y autocompletado)</li>
+              <li>Extensión <strong>VS Code DX</strong> unificada (Circuito + Kanban + Comparador + Source Control)</li>
+              <li>Explorador 2 paneles <code>repos copy</code> y limpieza de ramas PR (<code>repos pr br</code>)</li>
+              <li>Auto-actualización discreta en segundo plano (<code>repos upgrade</code>)</li>
+              <li>Soporte completo <code>--json</code> sin TTY para scripts, CI y agentes IA</li>
+            </ul>
+            <a href="#instalacion" class="btn btn-primary pricing-cta">Instalar ahora</a>
           </div>
-          <div class="meta-item">
-            <span class="meta-label">Requisitos</span>
-            <span class="meta-value">git · GitHub CLI (gh)</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Permisos</span>
-            <span class="meta-value">Nivel de usuario (sin admin)</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Automatización</span>
-            <span class="meta-value">100% headless · --json</span>
+
+          <div class="pricing-card">
+            <div class="pricing-top">
+              <span class="pricing-tier">Enterprise Self-Hosted</span>
+              <span class="pricing-tag">Sin telemetría</span>
+            </div>
+            <div class="pricing-price">
+              <strong>$0</strong>
+              <span>/ también gratis · MIT</span>
+            </div>
+            <p class="pricing-desc">Exactamente el mismo binario auditado, ejecutable en tu infraestructura sin cuentas externas.</p>
+            <ul class="pricing-list">
+              <li>Compatible con organizaciones privadas y GitHub Enterprise</li>
+              <li>Políticas versionadas en <code>repos.config.json</code> (<code>focusGuard</code>, <code>ignoreFiles</code>)</li>
+              <li>Instalación a nivel de usuario sin permisos de administrador</li>
+              <li>Binarios autocontenidos Linux/Windows o paquete npm oficial</li>
+              <li>Control total mediante variables de entorno (<code>REPOS_NO_AUTO_UPDATE=1</code>)</li>
+            </ul>
+            <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener" class="btn btn-secondary pricing-cta">Ver repositorio en GitHub ↗</a>
           </div>
         </div>
       </div>
@@ -1013,8 +1034,8 @@ repos init auto · repos init auto-repo · repos docs</code></pre>
       </div>
     </section>
 
-    <!-- SECTION 4: PRODUCT COMPARISON, FICTIONAL SOCIAL PROOF & $0 PRICING -->
-    <section id="planes" class="section section-surface">
+    <!-- SECTION 4: PRODUCT COMPARISON & SOCIAL PROOF -->
+    <section id="comparativa" class="section section-surface">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Comparativa y adopción</p>
@@ -1098,56 +1119,6 @@ repos init auto · repos init auto-repo · repos docs</code></pre>
               <span>VP of Engineering · Kinetik Commerce</span>
             </footer>
           </blockquote>
-        </div>
-
-        <div class="pricing-block">
-          <div class="section-head pricing-head">
-            <p class="eyebrow">Planes y precios</p>
-            <h2>Un solo plan transparente: gratis y open source para siempre.</h2>
-            <p>Sin asientos por desarrollador, sin muros de pago y sin dependencias en la nube.</p>
-          </div>
-
-          <div class="pricing-grid">
-            <div class="pricing-card pricing-card-featured">
-              <div class="pricing-top">
-                <span class="pricing-tier">Community &amp; Teams</span>
-                <span class="badge-new">RECOMENDADO</span>
-              </div>
-              <div class="pricing-price">
-                <strong>$0</strong>
-                <span>/ desarrollador · MIT</span>
-              </div>
-              <p class="pricing-desc">Todas las funciones interactivas y sin TTY listas para equipos de cualquier tamaño.</p>
-              <ul class="pricing-list">
-                <li>Panel TUI compacto con <code>[Acciones]</code> por categorías</li>
-                <li>Explorador 2 paneles <code>repos copy</code> (copiar y mover)</li>
-                <li>Auto-limpieza de ramas con PR cerrado (<code>repos pr br</code>)</li>
-                <li>Auto-actualización discreta en segundo plano (<code>repos upgrade</code>)</li>
-                <li>Soporte completo <code>--json</code> para scripts, CI y agentes IA</li>
-              </ul>
-              <a href="#instalacion" class="btn btn-primary pricing-cta">Instalar ahora</a>
-            </div>
-
-            <div class="pricing-card">
-              <div class="pricing-top">
-                <span class="pricing-tier">Enterprise Self-Hosted</span>
-                <span class="pricing-tag">Sin telemetría</span>
-              </div>
-              <div class="pricing-price">
-                <strong>$0</strong>
-                <span>/ también gratis · MIT</span>
-              </div>
-              <p class="pricing-desc">Exactamente el mismo binario auditado, ejecutable en tu infraestructura sin cuentas externas.</p>
-              <ul class="pricing-list">
-                <li>Compatible con organizaciones privadas y GitHub Enterprise</li>
-                <li>Políticas versionadas en <code>repos.config.json</code> (<code>focusGuard</code>, <code>ignoreFiles</code>)</li>
-                <li>Instalación a nivel de usuario sin permisos de administrador</li>
-                <li>Binarios autocontenidos Linux/Windows o paquete npm oficial</li>
-                <li>Control total mediante variables de entorno (<code>REPOS_NO_AUTO_UPDATE=1</code>)</li>
-              </ul>
-              <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener" class="btn btn-secondary pricing-cta">Ver repositorio en GitHub ↗</a>
-            </div>
-          </div>
         </div>
       </div>
     </section>
