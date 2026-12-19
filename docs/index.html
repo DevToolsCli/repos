@@ -45,18 +45,18 @@
         </a>
         <span class="brand-divider" aria-hidden="true"></span>
         <nav class="nav-links" aria-label="Navegación principal">
-          <a href="#planes">Planes</a>
           <a href="#instalacion">Quickstart</a>
           <a href="#novedades">Novedades</a>
           <a href="#simulador">Simulador</a>
           <a href="./docs.html">Documentación</a>
           <a href="#comparativa">Comparativa</a>
+          <a href="#planes">Planes</a>
         </nav>
       </div>
       <div class="topbar-actions">
         <a class="nav-ext" href="https://github.com/DevToolsCli/repos/releases/latest" target="_blank" rel="noopener">
           <span class="release-dot"></span>
-          <span id="latest-tag-badge">Última release</span>
+          <span id="latest-tag-badge">v2.3.1</span>
         </a>
         <button
           type="button"
@@ -88,81 +88,59 @@
     <!-- Product Launch Announcement Bar -->
     <div class="launch-banner" role="region" aria-label="Novedades de lanzamiento">
       <div class="container launch-banner-inner">
-        <span class="badge-new">v2.3.0</span>
+        <span class="badge-new">v2.3.1</span>
         <span class="launch-banner-text">
-          <strong>Lanzamiento repos v2.3.0:</strong> integración opcional con <strong>Linear</strong> (<code>repos linear</code>, Backlog contextual + autocompletado de códigos), panel DX unificado de Pull Requests con creación nativa Rama + PR, sync automático de Source Control y barras de carga CLI.
+          <strong>Lanzamiento repos v2.3.1:</strong> auto-actualización activable desde el menú y en el primer arranque (<code>repos upgrade --auto-update</code>), integración opcional con <strong>Linear</strong>, panel DX unificado de Pull Requests y nueva guía de documentación con buscador.
         </span>
-        <a href="#novedades" class="launch-banner-link">Explorar novedades →</a>
+        <a href="./docs.html" class="launch-banner-link">Leer documentación →</a>
       </div>
     </div>
 
-    <!-- Minimalist Hero + Plans & Pricing -->
-    <section id="planes" class="hero hero-pricing">
-      <div class="container">
-        <div class="hero-header">
-          <p class="eyebrow">DevToolsCli · Planes y precios · Open Source MIT</p>
+    <!-- Minimalist Asymmetric Split Hero (Microsoft Fluent 2 / Learn) -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div>
+          <p class="eyebrow">DevToolsCli · Open Source MIT · Linux y Windows</p>
           <h1>Gestiona múltiples repositorios, ramas y PRs desde una sola terminal.</h1>
           <p class="hero-lead">
-            Un solo plan transparente: <strong>gratis y open source para siempre</strong>. Sin asientos por desarrollador, sin muros de pago y sin dependencias en la nube.
+            CLI autocontenida con TUI compacta en Ink, soporte <strong>100% sin TTY</strong> (<code>--json</code>) y extensión integrada de <strong>VS Code DX</strong>. Sin cuentas externas, sin telemetría y gratis para siempre.
           </p>
-          <div class="hero-adoption" role="status">
-            <span class="hero-adoption-dot" aria-hidden="true"></span>
-            <span>Más de <strong>586,000 personas</strong> ya han usado <code>repos</code> (más de 586 mil descargas en npm).</span>
+          <div class="hero-cta">
+            <a href="#instalacion" class="btn btn-primary">Quickstart · Instalar</a>
+            <a href="./docs.html" class="btn btn-secondary">Documentación</a>
+            <a href="#simulador" class="btn btn-subtle">Probar simulador</a>
           </div>
         </div>
 
-        <div class="pricing-grid hero-pricing-grid">
-          <div class="pricing-card pricing-card-featured">
-            <div class="pricing-top">
-              <span class="pricing-tier">Community &amp; Teams</span>
-              <span class="badge-new">RECOMENDADO</span>
-            </div>
-            <div class="pricing-price">
-              <strong>$0</strong>
-              <span>/ desarrollador · MIT</span>
-            </div>
-            <p class="pricing-desc">Todas las funciones interactivas, extensión VS Code DX y modo sin TTY listas para equipos de cualquier tamaño.</p>
-            <ul class="pricing-list">
-              <li>Integración opcional con <strong>Linear</strong> (<code>repos linear</code>, Backlog y autocompletado)</li>
-              <li>Extensión <strong>VS Code DX</strong> unificada (Circuito + Kanban + Comparador + Source Control)</li>
-              <li>Explorador 2 paneles <code>repos copy</code> y limpieza de ramas PR (<code>repos pr br</code>)</li>
-              <li>Auto-actualización discreta en segundo plano (<code>repos upgrade</code>)</li>
-              <li>Soporte completo <code>--json</code> sin TTY para scripts, CI y agentes IA</li>
-            </ul>
-            <a href="#instalacion" class="btn btn-primary pricing-cta">Instalar ahora</a>
+        <div class="hero-meta" aria-label="Especificaciones técnicas verificables">
+          <div class="meta-item">
+            <span class="meta-label">Distribución</span>
+            <span class="meta-value">1 binario · Linux / Win / npm</span>
           </div>
-
-          <div class="pricing-card">
-            <div class="pricing-top">
-              <span class="pricing-tier">Enterprise Self-Hosted</span>
-              <span class="pricing-tag">Sin telemetría</span>
-            </div>
-            <div class="pricing-price">
-              <strong>$0</strong>
-              <span>/ también gratis · MIT</span>
-            </div>
-            <p class="pricing-desc">Exactamente el mismo binario auditado, ejecutable en tu infraestructura sin cuentas externas.</p>
-            <ul class="pricing-list">
-              <li>Compatible con organizaciones privadas y GitHub Enterprise</li>
-              <li>Políticas versionadas en <code>repos.config.json</code> (<code>focusGuard</code>, <code>ignoreFiles</code>)</li>
-              <li>Instalación a nivel de usuario sin permisos de administrador</li>
-              <li>Binarios autocontenidos Linux/Windows o paquete npm oficial</li>
-              <li>Control total mediante variables de entorno (<code>REPOS_NO_AUTO_UPDATE=1</code>)</li>
-            </ul>
-            <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener" class="btn btn-secondary pricing-cta">Ver repositorio en GitHub ↗</a>
+          <div class="meta-item">
+            <span class="meta-label">Automatización</span>
+            <span class="meta-value">--json · códigos 0 / 1 / 2 / 3</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Editor DX</span>
+            <span class="meta-value">VS Code · 2 paneles (.vsix)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Licencia y privacidad</span>
+            <span class="meta-value">MIT · $0 · Sin telemetría</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 1: INSTALLATION (Primary option with shell integration visible, alternatives collapsed) -->
+    <!-- SECTION 1: QUICKSTART & INSTALLATION -->
     <section id="instalacion" class="section section-surface">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow">Instalación rápida</p>
-          <h2>Empieza en menos de un minuto con un solo comando.</h2>
+          <p class="eyebrow">Quickstart · Inicio rápido</p>
+          <h2>Instala y ejecuta tu primer flujo en menos de un minuto.</h2>
           <p>
-            La instalación recomendada descarga el binario nativo sin permisos de administrador, instala la extensión <strong>VS Code DX</strong> y activa la <strong>integración de shell</strong> para cambiar de carpeta automáticamente en <code>focus</code>, <code>into</code> y al volver al repo raíz.
+            El instalador recomendado descarga el binario nativo sin permisos de administrador, instala la extensión <strong>VS Code DX</strong> y activa la <strong>integración de shell</strong> para cambiar de carpeta automáticamente en <code>focus</code>, <code>into</code> y al volver al repo raíz.
           </p>
         </div>
 
@@ -391,28 +369,59 @@ bun run install:bin</code></pre>
             </details>
           </div>
         </div>
+
+        <!-- 3-Step Quickstart Workflow -->
+        <div class="quickstart-block" aria-label="Flujo inicial en 3 pasos">
+          <div class="quickstart-head">
+            <h3>Tu primer flujo en 3 pasos</h3>
+            <a href="./docs.html#primeros-pasos" class="launch-banner-link">Ver guía completa →</a>
+          </div>
+          <ol class="quickstart-grid">
+            <li class="quickstart-step">
+              <span class="quickstart-num">1</span>
+              <div class="quickstart-body">
+                <strong>Abre el panel y configura tu preferencia</strong>
+                <p>Ejecuta <code>repos</code>: valida <code>git</code>/<code>gh</code>, te pregunta si activar el auto-update y te deja mostrar o clonar tus repositorios.</p>
+              </div>
+            </li>
+            <li class="quickstart-step">
+              <span class="quickstart-num">2</span>
+              <div class="quickstart-body">
+                <strong>Crea una rama con PR borrador</strong>
+                <p>Ejecuta <code>repos new branch feat/DEV-104</code> (o pulsa <code>Ctrl+N</code> en <code>repos branch</code>) para abrir rama, commit inicial y PR ligado.</p>
+              </div>
+            </li>
+            <li class="quickstart-step">
+              <span class="quickstart-num">3</span>
+              <div class="quickstart-body">
+                <strong>Commitea y solicita revisión</strong>
+                <p>Usa <code>repos commit</code> (auto-pull + <code>focusGuard</code> + protección de secretos) y luego <code>repos review</code> o el panel <strong>VS Code DX</strong>.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
       </div>
     </section>
 
-    <!-- Product Proof / Metrics Strip -->
-    <section class="metrics-band" aria-label="Indicadores de producto">
+    <!-- Verifiable Technical Metrics Strip -->
+    <section class="metrics-band" aria-label="Especificaciones verificables">
       <div class="container">
         <div class="metrics-strip">
           <div class="metric-cell">
-            <span class="metric-value">+586k</span>
-            <span class="metric-label">personas ya han usado repos (descargas en npm)</span>
+            <span class="metric-value">1 binario</span>
+            <span class="metric-label">autocontenido para Linux x64 y Windows x64 (más paquete npm)</span>
           </div>
           <div class="metric-cell">
-            <span class="metric-value">−78%</span>
-            <span class="metric-label">menos pasos manuales en flujos multi-repo y PRs</span>
+            <span class="metric-value">2 paneles</span>
+            <span class="metric-label">integrados en VS Code DX: Circuito y Pull Requests / Linear</span>
           </div>
           <div class="metric-cell">
-            <span class="metric-value">0 ms</span>
-            <span class="metric-label">de bloqueo con auto-update y Nx en segundo plano</span>
+            <span class="metric-value">4 códigos</span>
+            <span class="metric-label">de salida deterministas (0, 1, 2, 3) y salida --json sin TTY</span>
           </div>
           <div class="metric-cell">
-            <span class="metric-value">$0</span>
-            <span class="metric-label">open source MIT · sin cuentas ni telemetría</span>
+            <span class="metric-value">$0 · MIT</span>
+            <span class="metric-label">open source auditable · sin cuentas externas ni telemetría</span>
           </div>
         </div>
       </div>
@@ -422,10 +431,10 @@ bun run install:bin</code></pre>
     <section id="novedades" class="section">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow">Novedades de producto · v2.3.0</p>
-          <h2>Diseñado como un producto de ingeniería para equipos multi-repositorio.</h2>
+          <p class="eyebrow">Capacidades principales · v2.3.1</p>
+          <h2>Diseñado como una herramienta de ingeniería para equipos multi-repositorio.</h2>
           <p>
-            Capacidades listas para producción que conectan tu Backlog de Linear, tus ramas, tus Pull Requests y tu VS Code en un flujo único sin fricción.
+            Conecta tu Backlog de Linear, tus ramas, tus Pull Requests y tu VS Code en un flujo único sin fricción.
           </p>
         </div>
 
@@ -492,12 +501,12 @@ bun run install:bin</code></pre>
 
           <article class="spotlight-card">
             <div class="spotlight-top">
-              <span class="badge-new">AUTO</span>
+              <span class="badge-new">NUEVO v2.3.1</span>
               <code class="spotlight-cmd">repos upgrade</code>
             </div>
-            <h3>Auto-actualización discreta (CLI + extensión)</h3>
+            <h3>Auto-actualización activable desde el menú y primer arranque</h3>
             <p>
-              Comprueba silenciosamente GitHub Releases cada 6 horas sin bloquear la terminal ni alterar salidas <code>--json</code>, valida cabeceras ELF/PE, reemplaza el binario de forma atómica y sincroniza <code>repos-vscode.vsix</code> en tus perfiles de editor.
+              Al abrir <code>repos</code> por primera vez te pregunta si activar el auto-update en segundo plano. Actívalo o desactívalo en cualquier momento desde <strong>[Acciones] → Actualizar/Instalar</strong> o con <code>repos upgrade --auto-update on|off</code>; valida cabeceras ELF/PE y sincroniza <code>repos-vscode.vsix</code>.
             </p>
             <button type="button" class="spotlight-cta" data-sim-launch="repos upgrade --check">Probar comprobación →</button>
           </article>
@@ -653,7 +662,7 @@ bun run install:bin</code></pre>
             <div class="sb-right">
               <span class="sb-item" id="sb-guard">focusGuard: warn</span>
               <span class="sb-item">acme-dev</span>
-              <span class="sb-item">repos v2.3.0</span>
+              <span class="sb-item">repos v2.3.1</span>
             </div>
           </div>
         </div>
@@ -710,11 +719,11 @@ bun run install:bin</code></pre>
       </div>
     </section>
 
-    <!-- SECTION 4: PRODUCT COMPARISON & SOCIAL PROOF -->
+    <!-- SECTION 4: PRODUCT COMPARISON -->
     <section id="comparativa" class="section section-surface">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow">Comparativa y adopción</p>
+          <p class="eyebrow">Comparativa operativa</p>
           <h2>Menos fricción operativa, mismo flujo en todo el equipo.</h2>
           <p>
             Reemplaza decenas de alias personales, scripts frágiles y pasos manuales de Git por una sola herramienta estándar.
@@ -754,47 +763,65 @@ bun run install:bin</code></pre>
               <tr>
                 <td><strong>Mantener la CLI actualizada en el equipo</strong></td>
                 <td class="compare-old">Avisos manuales por chat para descargar el binario nuevo cada release.</td>
-                <td class="compare-new">Auto-actualización discreta cada 6h con verificación ELF/PE + comando <code>repos upgrade</code>.</td>
+                <td class="compare-new">Auto-actualización discreta activable desde el menú o <code>repos upgrade --auto-update on|off</code> con verificación ELF/PE.</td>
               </tr>
             </tbody>
           </table>
         </div>
+      </div>
+    </section>
 
-        <div class="social-proof-head">
-          <h3 class="subsection-title">Lo que dicen equipos de ingeniería</h3>
-          <span class="demo-disclaimer">Testimonios ilustrativos de producto</span>
+    <!-- SECTION 5: OPEN-SOURCE PLANS -->
+    <section id="planes" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Licencia y planes · Open Source MIT</p>
+          <h2>Un solo modelo transparente: gratis y open source para siempre.</h2>
+          <p>
+            Sin asientos por desarrollador, sin funciones bloqueadas y sin servicios en la nube obligatorios.
+          </p>
         </div>
 
-        <div class="testimonials-grid">
-          <blockquote class="testimonial-card">
-            <p class="testimonial-quote">
-              “Pasamos de mantener un documento con 18 alias de Git y 3 ventanas de VS Code a abrir <code>repos</code>. El explorador de 2 paneles de <code>repos copy</code> nos ahorra media hora cada vez que sincronizamos contratos compartidos.”
-            </p>
-            <footer class="testimonial-author">
-              <strong>Sofía Méndez</strong>
-              <span>Staff Platform Engineer · NortePay</span>
-            </footer>
-          </blockquote>
+        <div class="pricing-grid">
+          <div class="pricing-card pricing-card-featured">
+            <div class="pricing-top">
+              <span class="pricing-tier">Community &amp; Teams</span>
+              <span class="badge-new">MIT · COMPLETO</span>
+            </div>
+            <div class="pricing-price">
+              <strong>$0</strong>
+              <span>/ desarrollador · MIT</span>
+            </div>
+            <p class="pricing-desc">Todas las funciones interactivas, extensión VS Code DX y modo sin TTY listas para equipos de cualquier tamaño.</p>
+            <ul class="pricing-list">
+              <li>Integración opcional con <strong>Linear</strong> (<code>repos linear</code>, Backlog y autocompletado)</li>
+              <li>Extensión <strong>VS Code DX</strong> unificada (Circuito + Kanban + Comparador + Source Control)</li>
+              <li>Explorador 2 paneles <code>repos copy</code> y limpieza de ramas PR (<code>repos pr br</code>)</li>
+              <li>Auto-actualización configurable desde el menú o <code>repos upgrade --auto-update</code></li>
+              <li>Soporte completo <code>--json</code> sin TTY para scripts, CI y agentes</li>
+            </ul>
+            <a href="#instalacion" class="btn btn-primary pricing-cta">Ir al Quickstart</a>
+          </div>
 
-          <blockquote class="testimonial-card">
-            <p class="testimonial-quote">
-              “Antes acumulaba 40 ramas locales muertas cada sprint. Que <code>repos</code> detecte al arrancar las que ya tienen PR cerrado y las limpie con un Enter sin tocar mi trabajo pendiente se siente mágico.”
-            </p>
-            <footer class="testimonial-author">
-              <strong>Carlos Gallardo</strong>
-              <span>Tech Lead · CloudFleet Labs</span>
-            </footer>
-          </blockquote>
-
-          <blockquote class="testimonial-card">
-            <p class="testimonial-quote">
-              “Lo que nos convenció fue el modo <code>--json</code> sin TTY y cero telemetría. Nuestros pipelines de CI y agentes de código usan exactamente los mismos comandos que los desarrolladores.”
-            </p>
-            <footer class="testimonial-author">
-              <strong>Lucía Rojas</strong>
-              <span>VP of Engineering · Kinetik Commerce</span>
-            </footer>
-          </blockquote>
+          <div class="pricing-card">
+            <div class="pricing-top">
+              <span class="pricing-tier">Enterprise Self-Hosted</span>
+              <span class="pricing-tag">Sin telemetría</span>
+            </div>
+            <div class="pricing-price">
+              <strong>$0</strong>
+              <span>/ mismo binario · MIT</span>
+            </div>
+            <p class="pricing-desc">Exactamente el mismo binario compilado desde código abierto, ejecutable en tu infraestructura sin cuentas externas.</p>
+            <ul class="pricing-list">
+              <li>Compatible con organizaciones privadas y GitHub Enterprise</li>
+              <li>Políticas versionadas en <code>repos.config.json</code> (<code>focusGuard</code>, <code>ignoreFiles</code>)</li>
+              <li>Instalación a nivel de usuario sin permisos de administrador</li>
+              <li>Binarios autocontenidos Linux/Windows o paquete npm oficial</li>
+              <li>Control total por menú y variables de entorno (<code>REPOS_NO_AUTO_UPDATE=1</code>)</li>
+            </ul>
+            <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener" class="btn btn-secondary pricing-cta">Ver código en GitHub ↗</a>
+          </div>
         </div>
       </div>
     </section>
