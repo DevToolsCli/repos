@@ -134,6 +134,36 @@
           <span class="docs-nav-heading">Inicio</span>
           <a class="docs-nav-link" href="#primeros-pasos">Primeros pasos y requisitos</a>
           <a class="docs-nav-link" href="#avisos-entorno">Avisos clave del entorno</a>
+          <a class="docs-nav-link" href="#modos">Modos de operación (A / B)</a>
+        </div>
+
+        <div class="docs-nav-group">
+          <span class="docs-nav-heading">Flujo multi-repo y Git</span>
+          <a class="docs-nav-link" href="#panel-workspace">Panel y workspace</a>
+          <a class="docs-nav-link" href="#sync">Sincronización y sync --all</a>
+          <a class="docs-nav-link" href="#ramas">Ramas y PR borrador</a>
+          <a class="docs-nav-link" href="#commits">Commits protegidos y pull</a>
+          <a class="docs-nav-link" href="#focus">Focus de carpetas y shell-init</a>
+          <a class="docs-nav-link" href="#to">Envío a ramas de prueba (to)</a>
+          <a class="docs-nav-link" href="#copy">Copiar/mover entre repos (copy)</a>
+          <a class="docs-nav-link" href="#prs">Pull Requests y limpieza (pr br)</a>
+        </div>
+
+        <div class="docs-nav-group">
+          <span class="docs-nav-heading">Integraciones y DX</span>
+          <a class="docs-nav-link" href="#linear">Linear Backlog <span class="docs-nav-badge">v2.3</span></a>
+          <a class="docs-nav-link" href="#vscode-dx">Extensión VS Code DX</a>
+          <a class="docs-nav-link" href="#auto-update">Auto-update y upgrade <span class="docs-nav-badge">v2.3.1</span></a>
+          <a class="docs-nav-link" href="#doctor">Diagnóstico (doctor)</a>
+          <a class="docs-nav-link" href="#config-panel">Panel de configuración (config)</a>
+          <a class="docs-nav-link" href="#nx">Monorepos Nx auto-install</a>
+          <a class="docs-nav-link" href="#setup-init">Setup, init y docs</a>
+        </div>
+
+        <div class="docs-nav-group">
+          <span class="docs-nav-heading">Referencia técnica</span>
+          <a class="docs-nav-link" href="#configuracion">Archivos de configuración</a>
+          <a class="docs-nav-link" href="#sin-tty">Modo sin TTY y códigos de salida</a>
         </div>
       </nav>
     </aside>
@@ -144,7 +174,7 @@
         <p class="eyebrow">Guía oficial · DevToolsCli / repos</p>
         <h1>Documentación técnica de <code>repos</code></h1>
         <p class="docs-hero-lead">
-          Referencia completa para instalar, configurar y automatizar <code>repos</code> en equipos multi-repositorio, tanto en terminal interactiva (TUI) como en pipelines y agentes sin TTY.
+          Referencia completa para instalar, configurar y automatizar <code>repos</code> en equipos multi-repositorio, tanto en terminal interactiva (TUI) como en scripts, CI o agentes sin TTY.
         </p>
         <div class="docs-hero-meta">
           <span class="docs-meta-pill">Versión: <code>v2.3.1</code></span>
@@ -156,10 +186,11 @@
 
       <div class="docs-empty-state" id="docs-empty-state" role="status">
         <h2>Sin resultados para «<span id="docs-empty-query"></span>»</h2>
-        <p>Prueba con un comando (por ejemplo <code>focus</code>, <code>linear</code>, <code>copy</code>, <code>upgrade</code>) o un archivo de configuración (<code>repos.config.json</code>, <code>auto.json</code>).</p>
+        <p>Prueba con un comando (<code>focus</code>, <code>linear</code>, <code>copy</code>, <code>upgrade</code>, <code>pr br</code>) o un archivo (<code>repos.config.json</code>, <code>auto.json</code>, <code>self-update.json</code>).</p>
         <button type="button" class="btn btn-secondary btn-sm" id="docs-empty-reset">Restablecer búsqueda</button>
       </div>
 
+      <!-- 1. PRIMEROS PASOS -->
       <section class="docs-section" id="primeros-pasos" data-search="instalacion requisitos git gh auth login setup primer arranque shell-init">
         <p class="docs-section-eyebrow">Inicio</p>
         <h2>Primeros pasos y requisitos</h2>
@@ -169,7 +200,7 @@
 
         <div class="callout callout-note" role="note">
           <span class="callout-title">ℹ Nota · Verificación automática</span>
-          <p>En cualquier momento puedes volver a ejecutar la verificación inicial con <code>repos setup</code> o reiniciarla por completo con <code>repos setup --reset</code>.</p>
+          <p>En cualquier momento puedes volver a ejecutar la verificación inicial con <code>repos setup</code> o reiniciarla por completo (incluyendo la pregunta de auto-update) con <code>repos setup --reset</code>.</p>
         </div>
 
         <div class="docs-code-block">
@@ -180,32 +211,580 @@ git config --global user.email "tu@correo.com"
 # 2. Inicia sesión en GitHub CLI
 gh auth login
 
-# 3. Verifica todo con repos
+# 3. Verifica requisitos con repos
 repos setup --check</code></pre>
           <button type="button" class="copy-btn" data-copy="docs-code-prereqs">Copiar</button>
         </div>
       </section>
 
+      <!-- 2. AVISOS CLAVE -->
       <section class="docs-section" id="avisos-entorno" data-search="avisos tips advertencias shell hook auto-update permisos">
         <p class="docs-section-eyebrow">Recomendaciones</p>
         <h2>Avisos clave del entorno</h2>
         <p>
-          Estas convenciones evitan sorpresas al trabajar con workspaces multi-repositorio, hooks de shell y automatizaciones.
+          Estas convenciones aseguran un comportamiento predecible al trabajar con múltiples repositorios, ganchos de shell y pipelines automatizados.
         </p>
 
         <div class="callout callout-tip" role="note">
           <span class="callout-title">✓ Consejo · Integración de shell</span>
-          <p>Activa <code>repos shell-init bash</code>, <code>zsh</code> o <code>powershell</code> (incluido por defecto en el instalador recomendado) para que <code>focus</code>, <code>into</code>, <code>t</code> y la salida al repositorio raíz cambien de carpeta en tu terminal actual sin abrir subshells.</p>
+          <p>Activa <code>repos shell-init bash</code>, <code>zsh</code> o <code>powershell</code> (incluido en el instalador recomendado de la <a href="./index.html#instalacion">página de inicio</a>) para que <code>focus</code>, <code>into</code>, la tecla <code>t</code> y la salida al repositorio raíz cambien de carpeta en tu terminal actual sin abrir subshells.</p>
         </div>
 
         <div class="callout callout-important" role="note">
           <span class="callout-title">◆ Importante · Control de auto-actualización (v2.3.1)</span>
-          <p>Al abrir <code>repos</code> por primera vez en terminal interactiva, te pregunta si deseas activar el auto-update en segundo plano. Puedes cambiar tu elección en cualquier momento desde <strong>[Acciones] → Actualizar/Instalar</strong> o con <code>repos upgrade --auto-update on|off|status</code>.</p>
+          <p>Al abrir <code>repos</code> por primera vez en terminal interactiva, te pregunta si deseas activar el auto-update en segundo plano. Puedes cambiar tu elección luego en <strong>[Acciones] → Actualizar/Instalar</strong> o con <code>repos upgrade --auto-update on|off|status</code>.</p>
         </div>
 
         <div class="callout callout-warning" role="note">
           <span class="callout-title">⚠ Advertencia · Operaciones masivas sin TTY</span>
-          <p>Comandos que modifican múltiples ramas o borran carpetas locales (como <code>repos sync --all</code> o <code>repos clean</code>) requieren confirmación explícita (<code>--accept</code> o <code>-y</code>) cuando se ejecutan sin terminal interactiva.</p>
+          <p>Comandos con efecto sobre múltiples ramas o carpetas locales (como <code>repos sync --all</code> o <code>repos clean</code>) exigen confirmación explícita (<code>--accept</code> o <code>-y</code>) en modo sin TTY y nunca destruyen cambios locales sin commitear.</p>
+        </div>
+      </section>
+
+      <!-- 3. MODOS DE OPERACIÓN -->
+      <section class="docs-section" id="modos" data-search="modo a modo b workspace unificado standalone repos.config.json git info exclude">
+        <p class="docs-section-eyebrow">Arquitectura</p>
+        <h2>Modos de operación</h2>
+        <p>
+          <code>repos</code> detecta automáticamente cómo está organizada tu carpeta de trabajo y adapta su comportamiento sin configuración manual previa.
+        </p>
+
+        <div class="modes-grid">
+          <article class="mode-card">
+            <span class="mode-tag">Modo A</span>
+            <h3>Workspace con repositorio unificado</h3>
+            <p>
+              Al detectar <code>repos.config.json</code> en la carpeta actual o padres, administra el archivo <code>.code-workspace</code>, aplica enfoque por rama y mantiene los sub-repositorios excluidos automáticamente en <code>.git/info/exclude</code> para que nunca se suban al padre por error.
+            </p>
+          </article>
+          <article class="mode-card">
+            <span class="mode-tag mode-tag-alt">Modo B</span>
+            <h3>Repositorios independientes (Standalone)</h3>
+            <p>
+              Si entras en un repositorio suelto sin un padre configurado, detecta la organización desde <code>origin</code> o <code>gh</code> y te permite enlazar el <code>repos.config.json</code> del repo de unificación (local o vía GitHub API), trabajar en modo standalone o crear un workspace padre con <code>repos init root</code>.
+            </p>
+          </article>
+        </div>
+
+        <div class="callout callout-note" role="note">
+          <span class="callout-title">ℹ Nota · Estado local por organización</span>
+          <p>En Modo B el estado local se guarda en <code>~/.local/share/repos/orgs/&lt;org&gt;.json</code> (Linux/WSL) o <code>%LOCALAPPDATA%\repos\orgs\&lt;org&gt;.json</code> (Windows), sin ensuciar tus repositorios con archivos sin rastrear.</p>
+        </div>
+      </section>
+
+      <!-- 4. FUNCIONALIDADES DOCUMENTADAS -->
+      <section class="docs-section" id="funcionalidades" data-search="comandos funcionalidades guia referencia cli tui">
+        <p class="docs-section-eyebrow">Guía de comandos</p>
+        <h2>Funcionalidades documentadas</h2>
+        <p>
+          Cada flujo está disponible tanto en la TUI compacta de Ink como mediante flags explícitos y salida <code>--json</code> sin TTY.
+        </p>
+
+        <!-- Panel y workspace -->
+        <article class="docs-article" id="panel-workspace" data-search="repos list select show hide open clean ext refresh workspace perfil editor raiz">
+          <div class="docs-article-head">
+            <h3>Panel multi-repositorio y workspace</h3>
+            <span class="docs-cmd-tag">repos · list · select · show · hide · open · ext</span>
+          </div>
+          <p>
+            Abre un panel TUI compacto con 3 pestañas navegables con <code>←</code>/<code>→</code>: <strong>[Vista]</strong> (visibilidad con <code>Espacio</code>, abrir workspace con <code>o</code>, situar terminal en el repo/focus con <code>t</code>, bandeja de PRs con <code>p</code> y filtro con <code>/</code>), <strong>[Descargar]</strong> (selección y clonado ejecutando <code>auto-repo.json</code>) y <strong>[Acciones]</strong> dividido en sub-pestañas por categoría (<code>1:Sincronización</code> · <code>2:Actualizar/Instalar</code> · <code>3:Configuración</code> · <code>4:Repo</code>).
+          </p>
+          <p>
+            Al salir del panel (<code>q</code>/<code>Esc</code>) o tras <code>repos hide</code> sin sub-repos visibles, redirige automáticamente tu terminal al <strong>repositorio raíz</strong> en Linux, macOS y Windows. Las operaciones largas muestran barras de progreso animadas en TTY (estrictamente silenciosas en <code>--json</code> o sin TTY).
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-panel">repos                          # Panel interactivo principal
+repos list --json              # Listado estructurado con Nr, ↑, ↓ y focus
+repos select --add api-gateway # Clonar y agregar repo de trabajo sin TTY
+repos show api-gateway         # Mostrar en .code-workspace
+repos hide shared-ui           # Ocultar de .code-workspace
+repos open [repo]              # Abrir workspace con perfil de org (--profile) o terminal
+repos clean -y                 # Limpiar carpetas de repos eliminados o quitados
+repos ext                      # Aplicar perfil de org, .vscode y .vsix locales
+repos refresh                  # Reaplicar focus por rama y .git/info/exclude</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-panel">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Sync -->
+        <article class="docs-article" id="sync" data-search="sync fetch pull ff-only masivo todas las ramas accept">
+          <div class="docs-article-head">
+            <h3>Sincronización paralela y actualización masiva</h3>
+            <span class="docs-cmd-tag">repos sync [--all]</span>
+          </div>
+          <p>
+            <code>repos sync</code> ejecuta <code>fetch --prune</code> y <code>pull --ff-only</code> en paralelo sobre los repos activos. Con <code>--all</code> realiza <code>fetch --all --prune</code> y actualiza por fast-forward todas las ramas locales con remoto (incluso las que no están en checkout), omitiendo automáticamente ramas divergidas o con cambios locales.
+          </p>
+          <div class="callout callout-warning" role="note">
+            <span class="callout-title">⚠ Advertencia · Confirmación obligatoria sin TTY</span>
+            <p>En TUI, <code>repos sync --all</code> muestra una advertencia antes de continuar. Sin TTY es obligatorio pasar <code>--accept</code>; de lo contrario retorna código de salida <code>2</code>.</p>
+          </div>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-sync">repos sync                       # Fetch + pull --ff-only paralelo
+repos sync --fetch-only          # Solo actualizar referencias remotas
+repos sync --all                 # TUI: advertencia + actualización de todas las ramas
+repos sync --all --accept --json # Modo sin TTY (confirmación explícita)</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-sync">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Ramas -->
+        <article class="docs-article" id="ramas" data-search="branch new branch delete branch switch list pr borrador linear">
+          <div class="docs-article-head">
+            <h3>Gestión de ramas con PR en borrador</h3>
+            <span class="docs-cmd-tag">repos branch · new branch · delete branch</span>
+          </div>
+          <p>
+            En TUI permite alternar entre cambiar y borrar ramas (<code>Tab</code>), crear una rama nueva (<code>Ctrl+N</code>), abrir <code>focus</code> (<code>Ctrl+F</code>) y hacer fetch (<code>Ctrl+R</code>). Usa los atajos <code>repos new branch</code> y <code>repos delete branch</code> (equivalentes a <code>repos branch new</code> / <code>delete</code>).
+          </p>
+          <p>
+            Si conectaste <strong>Linear</strong>, ofrece autocompletado en vivo de códigos de tareas en <strong>Backlog</strong> (<code>DEV-104</code>) para el nombre de rama y el título del PR. Al crear una rama genera un commit inicial vacío, publica con <code>push -u</code> y abre un PR en borrador protegiendo siempre <code>protectedBranches</code>.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-branch">repos branch                                # Selector interactivo
+repos new branch feat/DEV-104               # Crea rama + PR borrador (o sin nombre abre TUI)
+repos delete branch feat/vieja -y           # Borra rama en local y origin
+repos branch switch feat/login --fetch      # Cambiar de rama actualizando origin
+repos branch list --json                    # Ramas locales y remotas con ↑ / ↓</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-branch">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Commits y pull -->
+        <article class="docs-article" id="commits" data-search="commit pull ignoreFiles secretos focusGuard conflictos auto-pull hooks">
+          <div class="docs-article-head">
+            <h3>Commits protegidos, auto-pull y asistente de conflictos</h3>
+            <span class="docs-cmd-tag">repos commit · repos pull</span>
+          </div>
+          <ol class="docs-list">
+            <li><strong>Auto-pull y hooks:</strong> trae cambios de la rama origen (con auto-stash y asistente de conflictos o <code>--on-conflict</code>) y ejecuta <code>commands_down</code> de <code>auto.json</code>.</li>
+            <li><strong>Protecciones automáticas:</strong> des-stagea archivos de <code>ignoreFiles</code>, bloquea secretos (<code>.env</code>, <code>*.pem</code>, llaves SSH) y aplica <code>focusGuard</code> (<code>off</code>/<code>warn</code>/<code>block</code>).</li>
+            <li><strong>Normalización y Linear:</strong> formatea el mensaje según <code>commit.separator</code> y <code>commit.types</code>, con autocompletado de códigos del Backlog de Linear si está activo.</li>
+            <li><strong>Publicación:</strong> corre <code>commands_commit</code>, ejecuta <code>add</code> + <code>commit</code> + <code>push</code> y pasa el PR de borrador a listo (<em>ready</em>).</li>
+          </ol>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-commit">repos commit                                      # Asistente interactivo con preview
+repos commit -m "feat/agrega filtro"              # Directo (normaliza feat: → feat/)
+repos commit --type fix -m "corrige timeout" --on-conflict abort --json
+repos commit -m "chore/root" --allow-outside-focus
+repos pull [--no-install] [--no-hooks]            # Pull + auto-repo.json + commands_down</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-commit">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Focus -->
+        <article class="docs-article" id="focus" data-search="focus into unfocus shell-init subcarpeta anclados focusPins default">
+          <div class="docs-article-head">
+            <h3>Enfoque de carpetas por rama y anclados compartidos</h3>
+            <span class="docs-cmd-tag">repos focus · into · unfocus · shell-init</span>
+          </div>
+          <p>
+            Explorador TUI solo de directorios: navega con <code>→</code>/<code>←</code>, ancla/desancla carpetas compartidas con <code>+</code>/<code>*</code> en <code>.repos.json</code>, fija el <strong>foco inicial compartido de la rama</strong> con <code>-</code> (crea <code>.repos/focus/&lt;rama&gt;.json</code>, hace commit aislado y push), aplica foco local con <code>Enter</code> o vuelve a la raíz con <code>u</code>.
+          </p>
+          <div class="callout callout-tip" role="note">
+            <span class="callout-title">✓ Consejo · Foco inicial sin pisar preferencias locales</span>
+            <p>Cuando otro integrante del equipo abre una rama con foco inicial compartido, <code>repos</code> lo aplica automáticamente si aún no tiene foco local; si ya fijó uno propio, lo respeta (y puede sincronizarlo cuando quiera con <code>repos into</code>).</p>
+          </div>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-focus">repos focus                              # Explorador interactivo
+repos focus packages/catalog             # Enfoque local directo + cd
+repos focus packages/catalog --default   # Fija foco inicial versionado de la rama
+repos into                               # Sincroniza tu foco local con el foco inicial
+repos focus --pin packages/shared        # Anclar carpeta en .repos.json
+repos focus --status --json              # Ver foco local, inicial y anclados
+repos unfocus                            # Quitar foco local y volver a la raíz</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-focus">Copiar</button>
+          </div>
+        </article>
+
+        <!-- To -->
+        <article class="docs-article" id="to" data-search="to merge base replace test staging worktree toPins">
+          <div class="docs-article-head">
+            <h3>Envío a ramas de pruebas sin tocar tu rama actual</h3>
+            <span class="docs-cmd-tag">repos to</span>
+          </div>
+          <p>
+            Bloquea ramas protegidas y advierte si tienes cambios sin commitear (ofreciendo ejecutar <code>repos commit</code> antes). El modo por defecto (<code>merge</code>) abre un worktree temporal sobre <code>origin/&lt;destino&gt;</code>, integra tu rama y hace push sin ensuciar ni cambiar tu carpeta actual. Permite anclar ramas frecuentes en <code>toPins</code> de <code>.repos.json</code> con <code>+</code>/<code>*</code>.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-to">repos to                                 # Selector interactivo con anclados ★
+repos to test                            # Sumar rama actual sobre origin/test (merge)
+repos to test --on-conflict theirs       # Resolver conflictos priorizando tu rama
+repos to test --mode base                # Resetear origin/test limpio desde main
+repos to test --mode replace             # Reemplazar origin/test con tu rama actual
+repos to --pin staging                   # Anclar rama destino en .repos.json</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-to">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Copy -->
+        <article class="docs-article" id="copy" data-search="copy mover copiar archivos carpetas dos paneles worktree ramas repos">
+          <div class="docs-article-head">
+            <h3>Copiar o mover archivos y carpetas entre ramas o repositorios</h3>
+            <span class="docs-cmd-tag">repos copy [&lt;origen&gt; to &lt;destino&gt;]</span>
+          </div>
+          <p>
+            Abre un explorador de 2 paneles: a la izquierda marcas archivos y carpetas desde la carpeta actual con <code>Espacio</code>; a la derecha navegas <strong>1) Repositorios → 2) Ramas → 3) Carpetas</strong> leyendo el árbol Git de cualquier rama sin tocar tu working tree. Pulsa <code>m</code> para alternar entre <strong>Copiar</strong> y <strong>Mover</strong>, elige rama nueva o directa, y crea commit + push en un worktree aislado.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-copy">repos copy                                                          # Explorador interactivo de 2 paneles
+repos copy src/utils to api-gateway:develop/shared                  # Pre-posiciona origen y destino en TUI
+repos copy src/utils to api-gateway:main/shared --new-branch feat/utils -y
+repos copy src/a.ts to api-gateway:main/src --move --direct -y --json</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-copy">Copiar</button>
+          </div>
+        </article>
+
+        <!-- PRs -->
+        <article class="docs-article" id="prs" data-search="pr review inbox returned pr br pull request squash devolver rechazar huerfanas">
+          <div class="docs-article-head">
+            <h3>Ciclo completo de Pull Requests y limpieza de ramas huérfanas</h3>
+            <span class="docs-cmd-tag">repos pr · review · inbox · returned · br</span>
+          </div>
+          <p>
+            Integra todo el ciclo de vida sobre GitHub CLI con atajos de primer nivel (<code>repos review</code>, <code>repos inbox</code>, <code>repos returned</code>, <code>repos new pr</code>): creación/edición con <code>--title</code>, <code>--body</code> o <code>--body-file</code>; solicitud de review ejecutando <code>commands_up</code>; bandeja para abrir, integrar con squash (y borrar rama), devolver con motivo o rechazar; vista <code>returned</code> para leer el feedback y retomar; y <code>repos pr br</code> para limpiar ramas locales cuyo remoto dejó de existir.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-pr">repos pr                                                     # Menú interactivo de PRs
+repos pr br                                                  # Limpiar ramas locales sin remoto
+repos pr br --pr-only -y --json                              # Borrar solo ramas con PR cerrado/merged
+repos new pr --title "OAuth" --body-file ./pr.md --draft     # Atajo de repos pr create
+repos pr edit --ready --body "Listo para revisión"
+repos review --reviewer @lider --body "Listo para QA"        # Atajo de repos pr review
+repos inbox --merge 42 --title "feat/login (#42)" --json     # Integrar PR con squash
+repos inbox --return 42 --reason "Agregar test unitario"
+repos returned --resume 42 --comment "Tests agregados"       # Retomar PR devuelto</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-pr">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Linear -->
+        <article class="docs-article" id="linear" data-search="linear login logout logouth link backlog api key autocompletado">
+          <div class="docs-article-head">
+            <h3>Integración opcional con Linear (Backlog + autocompletado)</h3>
+            <span class="docs-cmd-tag">repos linear · login · link · backlog · logout</span>
+          </div>
+          <p>
+            Conecta tu <strong>Personal API Key</strong> (<em>Preferences → Security &amp; Access → Personal API keys → New API key → Full access → All teams</em>) y vincula un equipo/proyecto en <code>repos.config.json</code>. Consulta exclusivamente tareas en estado <strong>Backlog</strong> (caché local de 2 min) para evitar duplicar el Kanban de PRs y habilita autocompletado de códigos (<code>DEV-104</code>) en ramas, PRs, commits y VS Code DX.
+          </p>
+          <div class="callout callout-note" role="note">
+            <span class="callout-title">ℹ Nota · 100% opcional y credenciales fuera de Git</span>
+            <p>Si nunca configuras Linear, <code>repos</code> no realiza ninguna llamada de red ni cambia su flujo normal. La API Key se guarda localmente en <code>linear-auth.json</code> con permisos <code>0600</code> (o mediante la variable <code>LINEAR_API_KEY</code>).</p>
+          </div>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-linear">repos linear                                         # Panel TUI: login, vincular o Backlog
+repos linear login                                   # Guardar Personal API Key guiado
+repos linear link                                    # Vincular equipo/proyecto en repos.config.json
+repos linear backlog [--json]                        # Listar tareas en Backlog
+repos linear status [--json]                         # Verificar sesión y proyecto vinculado
+repos linear logout                                  # Cerrar sesión y borrar API Key local</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-linear">Copiar</button>
+          </div>
+        </article>
+
+        <!-- VS Code DX -->
+        <article class="docs-article" id="vscode-dx" data-search="vscode vsix extension circuito kanban comparador source control rate limit">
+          <div class="docs-article-head">
+            <h3>Extensión oficial de VS Code DX integrada</h3>
+            <span class="docs-cmd-tag">VS Code · repos-vscode.vsix</span>
+          </div>
+          <p>
+            Se instala y sincroniza automáticamente junto a <code>repos</code> en VS Code, Cursor, Windsurf, Antigravity y VSCodium (desactivable con <code>--no-vscode</code> o <code>REPOS_NO_VSCODE=1</code>). Ofrece <strong>2 secciones unificadas en la Activity Bar</strong> sincronizadas en vivo con la consola vía <code>dx-context.json</code> y sincronización automática con <strong>Source Control</strong> (API oficial de <code>vscode.git</code>):
+          </p>
+          <ul class="docs-list">
+            <li><strong>Repos DX · Circuito:</strong> grafo SVG de ramas, commits y PRs compatible con workspaces multi-root y subcarpetas enfocadas profundas, con drawers plegables <code>⚡</code> y <code>⌕</code> y badges de ramas huérfanas.</li>
+            <li><strong>Repos DX · Pull Requests:</strong> panel lateral contextual con resumen Kanban + <strong>Backlog de Linear</strong> cuando no hay PR abierto; al abrir cualquier PR se transforma en <strong>Comparador PR</strong> (commits, progreso <code>Visto ✓</code>, <code>◎ Guía Fantasma</code>, <code>⇄ Lado a Lado</code> y diff nativo). En el centro incluye Kanban 4 columnas (~1 pt GraphQL con fallback REST), modal nativo <strong>Nueva Rama + PR</strong> y vista dedicada de cuota de API de GitHub.</li>
+          </ul>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-vsix">bun run build:vscode                                    # Compila y empaqueta dist/repos-vscode.vsix
+code --install-extension dist/repos-vscode.vsix --force # Instalación manual inmediata</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-vsix">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Auto-update -->
+        <article class="docs-article" id="auto-update" data-search="upgrade self-update auto-update activar desactivar primer arranque menu">
+          <div class="docs-article-head">
+            <h3>Auto-actualización activable/desactivable y comando manual</h3>
+            <span class="docs-cmd-tag">repos upgrade [--auto-update on|off|status]</span>
+          </div>
+          <p>
+            Desde <strong>v2.3.1</strong>, al abrir <code>repos</code> por primera vez en una terminal interactiva te pregunta si deseas activar las actualizaciones automáticas en segundo plano. Cuando está activa, comprueba GitHub Releases cada 6 horas sin bloquear la consola ni alterar salidas <code>--json</code>, valida cabeceras ELF/PE, reemplaza el binario atómicamente y sincroniza <code>repos-vscode.vsix</code> en tus perfiles de editor.
+          </p>
+          <p>
+            Puedes activar o desactivar el auto-update en cualquier momento desde el menú TUI en <strong>[Acciones] → 2:Actualizar/Instalar → Auto-actualización [ON/OFF]</strong> o desde la línea de comandos. La actualización manual (<code>repos upgrade</code>) funciona siempre.
+          </p>
+          <div class="callout callout-important" role="note">
+            <span class="callout-title">◆ Importante · Prioridad de variables de entorno</span>
+            <p>Las variables <code>REPOS_NO_AUTO_UPDATE=1</code>, <code>REPOS_DISABLE_AUTO_UPDATE=1</code> y <code>CI=1</code> tienen prioridad sobre la preferencia guardada en <code>self-update.json</code> y bloquean el worker automático en esa sesión.</p>
+          </div>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-upgrade">repos upgrade                        # Comprobar y actualizar manualmente ahora
+repos upgrade --check --json         # Solo verificar si hay una versión nueva
+repos upgrade --force                # Reinstalar la última versión
+repos upgrade --auto-update on       # Activar auto-update en segundo plano
+repos upgrade --auto-update off      # Desactivar auto-update (solo manual)
+repos upgrade --auto-update status --json # Consultar estado actual</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-upgrade">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Doctor -->
+        <article class="docs-article" id="doctor" data-search="doctor diagnostico lock conflictos head desacoplado secretos gh006 gh013 gh001 fix">
+          <div class="docs-article-head">
+            <h3>Diagnóstico y recuperación asistida</h3>
+            <span class="docs-cmd-tag">repos doctor</span>
+          </div>
+          <p>
+            Inspecciona bloqueos <code>.git/*.lock</code>, identidad Git faltante, merges/rebases/cherry-picks en curso, <code>HEAD</code> desacoplado, secretos sin ignorar, sesión y permisos en GitHub, ramas divergidas y rechazos de push (<code>GH006</code> rama protegida, <code>GH013</code> secretos, <code>GH001</code> archivos &gt;100 MB), proponiendo soluciones seguras en TUI o con <code>--fix</code>.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-doctor">repos doctor                     # Diagnóstico interactivo con menú de soluciones
+repos doctor --no-network        # Solo comprobaciones locales sin red
+repos doctor --fix all --json    # Aplicar todas las soluciones headless seguras</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-doctor">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Config panel -->
+        <article class="docs-article" id="config-panel" data-search="config show set root rama worktree focusGuard stack auto-repo">
+          <div class="docs-article-head">
+            <h3>Panel de configuración en 3 niveles por repo y rama</h3>
+            <span class="docs-cmd-tag">repos config [show | set]</span>
+          </div>
+          <p>
+            Navega <strong>1) Repositorio</strong> (<code>[root]</code> primero y sub-repos abajo) → <strong>2) Rama</strong> → <strong>3) Parámetros</strong> con ayuda contextual al costado. Crea archivos faltantes, hace un commit aislado únicamente de esos archivos y sube a <code>origin/&lt;rama&gt;</code> usando un worktree temporal si editas otra rama.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-config">repos config                                                  # Panel TUI de 3 niveles
+repos config show --repo root --branch main --json            # Inspeccionar config root
+repos config set focusGuard block --repo root --branch main   # Bloquear commits fuera de focus
+repos config set stack nx --repo mi-monorepo --branch main    # Forzar stack (auto|nx|none)
+repos config set auto-repo pnpm --repo api --branch develop   # Editar otra rama vía worktree</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-config">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Nx -->
+        <article class="docs-article" id="nx" data-search="nx monorepo auto-install dependencias node_modules sha-256 stack">
+          <div class="docs-article-head">
+            <h3>Sincronización silenciosa de dependencias raíz en monorepos Nx</h3>
+            <span class="docs-cmd-tag">Nx · auto-install</span>
+          </div>
+          <p>
+            Detecta repositorios Nx automáticamente (<code>stack: "auto"</code> por <code>nx.json</code> / <code>package.json</code>) o por configuración explícita (<code>stack: "nx"</code>). Calcula una huella SHA-256 de la raíz y de todos los <code>package.json</code> internos (guardada en <code>.git/repos-nx-install.json</code> sin ensuciar <code>git status</code>) y lanza el gestor configurado en segundo plano solo cuando falta <code>node_modules</code> o cambiaron dependencias.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-nx">repos config set stack nx --repo monorepo --branch main    # Activar explícitamente
+repos config set stack none --repo monorepo --branch main  # Desactivar en este repo</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-nx">Copiar</button>
+          </div>
+        </article>
+
+        <!-- Setup & Init -->
+        <article class="docs-article" id="setup-init" data-search="setup init root auto auto-repo docs reset identidad">
+          <div class="docs-article-head">
+            <h3>Verificación inicial, inicialización y guía local</h3>
+            <span class="docs-cmd-tag">repos setup · init · docs</span>
+          </div>
+          <p>
+            Comprueba <code>git</code>, <code>gh</code>, sesión en GitHub e identidad global en el primer arranque. Permite crear un repo padre unificado con protección de sub-repos (<code>repos init root</code>), enlazar un repo de unificación desde un sub-repo suelto, generar plantillas <code>auto.json</code> / <code>auto-repo.json</code> y regenerar <code>CLI_CONFIG_GUIDE.md</code>.
+          </p>
+          <div class="docs-code-block">
+            <pre class="doc-code"><code id="doc-cmd-setup">repos setup [--check] [--from-gh] [--name "Nombre" --email "correo@org.com"]
+repos setup --reset                                          # Repetir verificación y prompt de auto-update
+repos init root --org mi-org --name mi-workspace --remote
+repos init --org mi-org --root-repo mi-workspace --clone-root
+repos init --org mi-org --no-root-repo
+repos init auto · repos init auto-repo · repos docs</code></pre>
+            <button type="button" class="copy-btn" data-copy="doc-cmd-setup">Copiar</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- 5. ARCHIVOS DE CONFIGURACIÓN -->
+      <section class="docs-section" id="configuracion" data-search="archivos configuracion repos.config.json linear-auth.json self-update.json .repos.json focus auto.json auto-repo.json">
+        <p class="docs-section-eyebrow">Referencia técnica</p>
+        <h2>Archivos de configuración</h2>
+        <p>
+          <code>repos</code> separa con claridad las políticas versionadas del equipo (en Git) de las preferencias y credenciales locales de cada desarrollador (en el directorio de datos del usuario).
+        </p>
+
+        <div class="table-wrap">
+          <table class="fluent-table">
+            <thead>
+              <tr>
+                <th>Archivo</th>
+                <th>Ubicación</th>
+                <th>Propósito</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>repos.config.json</code></td>
+                <td>Raíz del padre (Git)</td>
+                <td>Organización, <code>workspaceFile</code>, <code>editor</code>, <code>editorProfile</code>, <code>focusGuard</code>, <code>protectedBranches</code>, <code>ignoreFiles</code>, reglas de <code>commit</code> y proyecto <code>linear</code> opcional.</td>
+              </tr>
+              <tr>
+                <td><code>linear-auth.json</code></td>
+                <td>Datos locales (<code>0600</code>)</td>
+                <td>Personal API Key opcional de Linear (fuera de Git; reemplazable por <code>LINEAR_API_KEY</code>).</td>
+              </tr>
+              <tr>
+                <td><code>self-update.json</code></td>
+                <td>Datos locales</td>
+                <td>Preferencia <code>autoUpdateEnabled</code> (activado/desactivado), cooldown de 6h y aviso único tras actualizar.</td>
+              </tr>
+              <tr>
+                <td><code>.repos.json</code></td>
+                <td>Raíz de cada repo (Git)</td>
+                <td>Stack (<code>auto</code>/<code>nx</code>/<code>none</code>), carpetas ancladas (<code>focusPins</code>) y ramas destino (<code>toPins</code>).</td>
+              </tr>
+              <tr>
+                <td><code>.repos/focus/&lt;rama&gt;.json</code></td>
+                <td>Raíz de cada repo (Git)</td>
+                <td>Foco inicial compartido de una rama específica sin colisiones entre ramas.</td>
+              </tr>
+              <tr>
+                <td><code>auto.json</code></td>
+                <td>Raíz de cada repo (Git)</td>
+                <td>Scripts <code>npm run</code> automáticos: <code>commands_down</code>, <code>commands_commit</code> y <code>commands_up</code>.</td>
+              </tr>
+              <tr>
+                <td><code>auto-repo.json</code></td>
+                <td>Raíz de cada repo (Git)</td>
+                <td>Instalador automático tras clonar y en <code>repos pull</code> (<code>npm</code>, <code>pnpm</code>, <code>yarn</code>, <code>bun</code>, <code>pip</code>, <code>uv</code>, <code>go</code>, <code>cargo</code>, <code>dotnet</code>, etc.).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-note" role="note">
+          <span class="callout-title">ℹ Nota · Ejemplo base de repos.config.json</span>
+          <p>Puedes crear o editar estas claves desde la terminal con <code>repos config</code> sin editar JSON a mano.</p>
+        </div>
+
+        <div class="docs-code-block">
+          <pre class="doc-code"><code id="doc-json-config">{
+  "org": "DevToolsCli",
+  "workspaceFile": "DevToolsCli.code-workspace",
+  "editor": "code",
+  "focusGuard": "warn",
+  "protectedBranches": ["main", "master"],
+  "ignoreFiles": {
+    "*": [],
+    "frontend-web": ["vite.config.ts"]
+  },
+  "commit": {
+    "separator": "/",
+    "types": [
+      { "type": "feat", "description": "Nueva funcionalidad" },
+      { "type": "fix", "description": "Corrección de un error" },
+      { "type": "docs", "description": "Documentación" }
+    ]
+  }
+}</code></pre>
+          <button type="button" class="copy-btn" data-copy="doc-json-config">Copiar</button>
+        </div>
+      </section>
+
+      <!-- 6. MODO SIN TTY Y CÓDIGOS DE SALIDA -->
+      <section class="docs-section" id="sin-tty" data-search="sin tty non-interactive json quiet yes codigos de salida exit code ci agentes variables entorno">
+        <p class="docs-section-eyebrow">Automatización y CI</p>
+        <h2>Modo sin TTY, flags globales y códigos de salida</h2>
+        <p>
+          Cuando <code>repos</code> se ejecuta sin terminal interactiva (o con <code>--non-interactive</code> / <code>REPOS_NON_INTERACTIVE=1</code>), nunca monta Ink ni espera entrada del usuario. Inyecta <code>GIT_TERMINAL_PROMPT=0</code>, <code>GCM_INTERACTIVE=never</code> y <code>GIT_EDITOR=true</code>, silencia barras de carga y emite JSON estable con <code>--json</code> (<code>{ "ok": true, "data": ... }</code> o <code>{ "ok": false, "error": ... }</code>).
+        </p>
+
+        <div class="callout callout-important" role="note">
+          <span class="callout-title">◆ Importante · Contratos para scripts y agentes</span>
+          <p>El contrato de salida JSON y los códigos <code>0</code>, <code>1</code>, <code>2</code> y <code>3</code> están pensados para que pipelines de CI y agentes automatizados puedan distinguir errores de ejecución, argumentos faltantes y conflictos de Git sin parsear texto humano.</p>
+        </div>
+
+        <div class="specs-grid">
+          <div class="spec-block">
+            <h3 class="subsection-title">Flags globales</h3>
+            <div class="table-wrap">
+              <table class="fluent-table">
+                <thead>
+                  <tr>
+                    <th>Flag</th>
+                    <th>Efecto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>--non-interactive</code></td>
+                    <td>Fuerza ejecución headless incluso dentro de una terminal.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--json</code></td>
+                    <td>Devuelve JSON estructurado sin animaciones ni colores ANSI.</td>
+                  </tr>
+                  <tr>
+                    <td><code>-y, --yes</code></td>
+                    <td>Confirma automáticamente operaciones protegidas o destructivas.</td>
+                  </tr>
+                  <tr>
+                    <td><code>-q, --quiet</code></td>
+                    <td>Reduce la salida informativa en consola.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--org &lt;org&gt;</code></td>
+                    <td>Define o sobreescribe la organización de GitHub.</td>
+                  </tr>
+                  <tr>
+                    <td><code>--skip-setup</code></td>
+                    <td>Omite la verificación inicial y el prompt del primer arranque.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="spec-block">
+            <h3 class="subsection-title">Códigos de salida</h3>
+            <div class="table-wrap">
+              <table class="fluent-table">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Significado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>0</code></td>
+                    <td>Operación completada con éxito.</td>
+                  </tr>
+                  <tr>
+                    <td><code>1</code></td>
+                    <td>Error de ejecución (Git, GitHub CLI, red, permisos o script fallido).</td>
+                  </tr>
+                  <tr>
+                    <td><code>2</code></td>
+                    <td>Error de uso o flags/confirmaciones faltantes (<code>--accept</code>, <code>-y</code>, <code>-m</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><code>3</code></td>
+                    <td>Conflictos detectados que requieren resolución.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="docs-code-block" style="margin-top: 18px;">
+          <pre class="doc-code"><code id="doc-cmd-nontty"># Ejemplos 100% automatizables sin TTY
+repos list --json
+repos new branch feat/login --title "Login OAuth" --body-file ./pr-desc.md --json
+repos commit -m "feat/agrega guard jwt" --on-conflict abort --json
+repos review --reviewer @lider --body "Listo para QA" --no-hooks --json
+repos inbox --merge 42 --title "feat/login (#42)" --json
+repos sync --all --accept --json
+repos upgrade --auto-update off --json</code></pre>
+          <button type="button" class="copy-btn" data-copy="doc-cmd-nontty">Copiar</button>
         </div>
       </section>
     </main>
@@ -216,6 +795,13 @@ repos setup --check</code></pre>
       <ul class="docs-toc-list">
         <li><a class="docs-toc-link" href="#primeros-pasos">Primeros pasos</a></li>
         <li><a class="docs-toc-link" href="#avisos-entorno">Avisos del entorno</a></li>
+        <li><a class="docs-toc-link" href="#modos">Modos de operación</a></li>
+        <li><a class="docs-toc-link" href="#funcionalidades">Funcionalidades</a></li>
+        <li><a class="docs-toc-link" href="#linear">Linear Backlog</a></li>
+        <li><a class="docs-toc-link" href="#vscode-dx">VS Code DX</a></li>
+        <li><a class="docs-toc-link" href="#auto-update">Auto-update</a></li>
+        <li><a class="docs-toc-link" href="#configuracion">Configuración</a></li>
+        <li><a class="docs-toc-link" href="#sin-tty">Modo sin TTY</a></li>
       </ul>
     </aside>
   </div>

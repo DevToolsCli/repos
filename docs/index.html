@@ -46,10 +46,10 @@
         <span class="brand-divider" aria-hidden="true"></span>
         <nav class="nav-links" aria-label="Navegación principal">
           <a href="#planes">Planes</a>
-          <a href="#instalacion">Instalación</a>
+          <a href="#instalacion">Quickstart</a>
           <a href="#novedades">Novedades</a>
           <a href="#simulador">Simulador</a>
-          <a href="#descripcion">Descripción</a>
+          <a href="./docs.html">Documentación</a>
           <a href="#comparativa">Comparativa</a>
         </nav>
       </div>
@@ -671,409 +671,41 @@ bun run install:bin</code></pre>
       </div>
     </section>
 
-    <!-- SECTION 3: TOOL DESCRIPTION -->
+    <!-- SECTION 3: DOCUMENTATION GATEWAY (Full guide lives in ./docs.html) -->
     <section id="descripcion" class="section">
       <div class="container">
         <div class="section-head">
-          <h2>Descripción de la herramienta</h2>
+          <p class="eyebrow">Guía de referencia</p>
+          <h2>Documentación técnica completa</h2>
           <p>
-            <code>repos</code> unifica el trabajo diario sobre organizaciones multi-repositorio en un solo ejecutable rápido, sin dependencias de Node en runtime y con el mismo rigor tanto en sesiones interactivas como en scripts, CI o agentes sin TTY.
+            Todas las funcionalidades, los modos de operación (Modo A y Modo B), los archivos de configuración y el contrato sin TTY (<code>--json</code> y códigos de salida) ahora viven en la guía navegable con índice lateral y buscador instantáneo.
           </p>
         </div>
 
-        <!-- Operation Modes -->
         <div class="modes-grid">
           <article class="mode-card">
-            <span class="mode-tag">Modo A</span>
-            <h3>Workspace con repositorio unificado</h3>
+            <span class="mode-tag">Guía interactiva</span>
+            <h3>Comandos y flujos diarios</h3>
             <p>
-              Al detectar <code>repos.config.json</code> en la carpeta actual o padres, administra el archivo <code>.code-workspace</code>, aplica enfoque por rama y mantiene los sub-repositorios excluidos automáticamente en <code>.git/info/exclude</code> para que nunca se suban al padre por error.
+              Panel multi-repo, <code>sync --all</code>, ramas con PR borrador, commits con <code>focusGuard</code>, <code>focus</code>/<code>into</code>, <code>to</code>, <code>copy</code>, <code>pr br</code> y diagnóstico <code>doctor</code>.
             </p>
+            <p style="margin-top:10px;"><a href="./docs.html#funcionalidades">Explorar comandos en la guía →</a></p>
           </article>
+
           <article class="mode-card">
-            <span class="mode-tag mode-tag-alt">Modo B</span>
-            <h3>Repositorios independientes (Standalone)</h3>
+            <span class="mode-tag mode-tag-alt">Configuración y CI</span>
+            <h3>Archivos, integraciones y modo sin TTY</h3>
             <p>
-              Si entras en un repositorio suelto sin un padre configurado, detecta la organización desde <code>origin</code> o <code>gh</code> y te permite enlazar el <code>repos.config.json</code> del repo de unificación (local o vía GitHub API), trabajar en modo standalone o crear un workspace padre con <code>repos init root</code>.
+              Referencia de <code>repos.config.json</code>, <code>.repos.json</code>, <code>auto.json</code>, <code>self-update.json</code>, Linear Backlog, extensión VS Code DX, flags globales y códigos de salida <code>0–3</code>.
             </p>
+            <p style="margin-top:10px;"><a href="./docs.html#configuracion">Ver configuración →</a> · <a href="./docs.html#sin-tty">Modo sin TTY →</a></p>
           </article>
         </div>
 
-        <!-- Collapsible Documented Features (Target Cards) -->
-        <div class="subsection-bar">
-          <h3 class="subsection-title">Funcionalidades documentadas</h3>
-          <button class="btn btn-subtle btn-xs" id="toggle-all-docs" type="button">Expandir todo</button>
-        </div>
-        <div class="doc-accordion" id="doc-accordion">
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos · list · select · show · hide</span>
-                <h4>Panel multi-repositorio y workspace</h4>
-                <p>Controla visibilidad en <code>.code-workspace</code>, clona repos de la organización y monitorea ramas, <code>↑</code>, <code>↓</code> y PRs en vivo.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Abre un panel TUI compacto con 3 pestañas navegables con <code>←</code>/<code>→</code>: <strong>[Vista]</strong> (visibilidad con <code>Espacio</code>, abrir workspace con <code>o</code>, situar terminal en el repo/focus con <code>t</code>, bandeja de PRs con <code>p</code> y filtro con <code>/</code>), <strong>[Descargar]</strong> (selección y clonado ejecutando <code>auto-repo.json</code>) y <strong>[Acciones]</strong> dividido en sub-pestañas por categoría (<code>1:Sincronización</code> · <code>2:Actualizar/Instalar</code> · <code>3:Configuración</code> —incluye <code>Linear</code>— · <code>4:Repo</code>). Al salir del panel (<code>q</code>/<code>Esc</code>) o tras <code>repos hide</code> sin sub-repos visibles, redirige automáticamente tu terminal al <strong>repositorio raíz</strong> en Linux, macOS y Windows. Las operaciones largas muestran barras de progreso animadas en TTY (estrictamente silenciosas en <code>--json</code> o sin TTY).</p>
-              <pre class="doc-code"><code>repos                          # Panel interactivo principal
-repos list --json              # Listado estructurado con Nr, ↑, ↓ y focus
-repos select --add api-gateway # Clonar y agregar repo de trabajo sin TTY
-repos show api-gateway         # Mostrar en .code-workspace
-repos hide shared-ui           # Ocultar de .code-workspace
-repos open [repo]              # Abrir workspace en la misma ventana o terminal en repo
-repos clean -y                 # Limpiar carpetas de repos eliminados o quitados
-repos ext · repos open         # Crear/aplicar perfil de org (--profile), trasladar .vscode e incluir .vsix locales
-repos refresh                  # Reaplicar focus por rama y .git/info/exclude</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos sync [--all]</span>
-                <h4>Sincronización paralela y actualización masiva</h4>
-                <p>Actualiza repos de trabajo con fast-forward seguro y opcionalmente todas las ramas locales con remoto.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p><code>repos sync</code> ejecuta <code>fetch --prune</code> y <code>pull --ff-only</code> en paralelo sobre los repos activos. Con <code>--all</code> realiza <code>fetch --all --prune</code> y actualiza por fast-forward todas las ramas locales con remoto (incluso las que no están en checkout), omitiendo automáticamente ramas divergidas o con cambios locales. En TUI muestra advertencia previa; sin TTY exige <code>--accept</code>.</p>
-              <pre class="doc-code"><code>repos sync                     # Fetch + pull --ff-only paralelo
-repos sync --fetch-only        # Solo actualizar referencias remotas
-repos sync --all               # TUI: advertencia + actualización de todas las ramas
-repos sync --all --accept --json # Modo sin TTY (confirmación explícita)</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos branch · new branch · delete branch</span>
-                <h4>Gestión de ramas con PR en borrador</h4>
-                <p>Cambia, crea, filtra y elimina ramas locales y remotas con atajos intuitivos y estado de Pull Requests en vivo.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>En TUI permite alternar entre cambiar y borrar ramas (<code>Tab</code>), crear una rama nueva (<code>Ctrl+N</code>), abrir <code>focus</code> (<code>Ctrl+F</code>) y hacer fetch (<code>Ctrl+R</code>). Usa los atajos <code>repos new branch</code> y <code>repos delete branch</code> (o sus equivalentes <code>repos branch new</code> / <code>delete</code>). Si conectaste <strong>Linear</strong>, ofrece autocompletado en vivo de códigos de tareas en <strong>Backlog</strong> (<code>DEV-104</code>) para el nombre de rama y el título del PR. Al crear una rama genera un commit inicial vacío, publica con <code>push -u</code> y abre un PR en borrador. Protege automáticamente las ramas en <code>protectedBranches</code>.</p>
-              <pre class="doc-code"><code>repos branch                                      # Selector interactivo
-repos new branch feat/DEV-104                     # Crea rama + PR borrador (o sin nombre abre TUI)
-repos delete branch feat/vieja -y                 # Borra rama en local y origin (o sin nombre abre TUI)
-repos branch switch feat/login --fetch            # Cambiar de rama actualizando origin
-repos branch list --json                          # Ramas locales y remotas con ↑ / ↓</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos commit · repos pull</span>
-                <h4>Commits protegidos, auto-pull y asistente de conflictos</h4>
-                <p>Trae cambios antes de commitear, protege <code>ignoreFiles</code> y secretos, valida <code>focusGuard</code> y pasa el PR a listo.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>En un solo flujo: <strong>1)</strong> ejecuta auto-pull de la rama origen (con auto-stash y asistente interactivo o <code>--on-conflict</code> si hay conflictos) más <code>commands_down</code>; <strong>2)</strong> des-stagea archivos de <code>ignoreFiles</code>, bloquea secretos (<code>.env</code>, <code>*.pem</code>, llaves SSH) y aplica <code>focusGuard</code> (<code>off</code>/<code>warn</code>/<code>block</code>); <strong>3)</strong> normaliza el mensaje según <code>commit.separator</code> y <code>commit.types</code> (con autocompletado de códigos de tareas de <strong>Linear Backlog</strong> si está conectado); <strong>4)</strong> corre <code>commands_commit</code>, hace commit/push y marca el PR como <em>ready</em>.</p>
-              <pre class="doc-code"><code>repos commit                                      # Asistente interactivo con preview
-repos commit -m "feat/agrega filtro"              # Directo (normaliza feat: → feat/)
-repos commit --type fix -m "corrige timeout" --on-conflict abort --json
-repos commit -m "chore/root" --allow-outside-focus
-repos pull [--no-install] [--no-hooks]            # Pull + auto-repo.json + commands_down</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos focus · into · unfocus · shell-init</span>
-                <h4>Enfoque de carpetas por rama y anclados compartidos</h4>
-                <p>Asocia una subcarpeta a cada rama en <code>.code-workspace</code>, guarda anclados en <code>.repos.json</code> y sitúa tu terminal allí.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Explorador TUI solo de directorios: navega con <code>→</code>/<code>←</code>, ancla/desancla carpetas compartidas con <code>+</code>/<code>*</code> en <code>.repos.json</code>, fija el <strong>foco inicial compartido de la rama</strong> con <code>-</code> (crea <code>.repos/focus/&lt;rama&gt;.json</code>, hace commit aislado y push), aplica foco local con <code>Enter</code> o vuelve a la raíz con <code>u</code>. Con <code>repos shell-init</code> tu misma terminal hace <code>cd</code> nativo sin abrir subshells.</p>
-              <pre class="doc-code"><code>repos focus                              # Explorador interactivo
-repos focus packages/catalog             # Enfoque local directo + cd
-repos focus packages/catalog --default   # Fija foco inicial versionado de la rama
-repos into                               # Sincroniza tu foco local con el foco inicial
-repos focus --pin packages/shared        # Anclar carpeta en .repos.json
-repos focus --status --json              # Ver foco local, inicial y anclados
-repos unfocus                            # Quitar foco local y volver a la raíz</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos to</span>
-                <h4>Envío a ramas de pruebas sin tocar tu rama actual</h4>
-                <p>Suma cambios sobre <code>origin/test</code> o <code>staging</code> mediante worktree temporal, o resetea/reemplaza la rama destino.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Bloquea ramas protegidas y advierte si tienes cambios sin commitear (ofreciendo ejecutar <code>repos commit</code> antes). El modo por defecto (<code>merge</code>) abre un worktree temporal sobre <code>origin/&lt;destino&gt;</code>, integra tu rama y hace push sin ensuciar ni cambiar tu carpeta actual. Permite anclar ramas frecuentes en <code>toPins</code> de <code>.repos.json</code> con <code>+</code>/<code>*</code>.</p>
-              <pre class="doc-code"><code>repos to                                 # Selector interactivo con anclados ★
-repos to test                            # Sumar rama actual sobre origin/test (merge)
-repos to test --on-conflict theirs       # Resolver conflictos priorizando tu rama
-repos to test --mode base                # Resetear origin/test limpio desde main
-repos to test --mode replace             # Reemplazar origin/test con tu rama actual
-repos to --pin staging                   # Anclar rama destino en .repos.json</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos copy [&lt;origen&gt; to &lt;destino&gt;]</span>
-                <h4>Copiar o mover archivos y carpetas entre ramas o repositorios</h4>
-                <p>Explorador interactivo de 2 paneles con selector tipo check, elección de rama adicional o <code>main</code>, auto-commit y push al remoto.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Abre un explorador de 2 paneles: a la izquierda navegas desde la carpeta actual de la terminal marcando archivos y carpetas con <code>Espacio</code>; a la derecha navegas progresivamente por <strong>1) Repositorios → 2) Ramas → 3) Carpetas</strong> (leyendo el árbol Git de cualquier rama sin tocar tu working tree). Pulsa <code>m</code> para alternar entre <strong>Copiar</strong> y <strong>Mover</strong>. Al confirmar, pregunta si crear una rama adicional en el repo destino o aplicar directamente en <code>main</code>/la rama elegida, crea el commit automáticamente en un worktree temporal y sincroniza con <code>origin</code>.</p>
-              <pre class="doc-code"><code>repos copy                                                          # Explorador interactivo de 2 paneles
-repos copy src/utils to api-gateway:develop/shared                  # Pre-posiciona origen y destino en TUI
-repos copy src/utils to api-gateway:main/shared --new-branch feat/utils -y
-repos copy src/a.ts to api-gateway:main/src --move --direct -y --json</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos pr · review · inbox · returned · br</span>
-                <h4>Ciclo completo de Pull Requests y limpieza de ramas huérfanas</h4>
-                <p>Crea, edita, solicita revisión, gestiona tu bandeja, retoma PRs devueltos y limpia ramas locales cuyo remoto ya fue borrado.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Integra todo el flujo sobre GitHub CLI con atajos directos (<code>repos review</code>, <code>repos inbox</code>, <code>repos returned</code>, <code>repos new pr</code>) además del namespace completo <code>repos pr ...</code>: creación/edición con <code>--title</code>, <code>--body</code> o <code>--body-file</code>; solicitud de review ejecutando <code>commands_up</code> de <code>auto.json</code>; bandeja para abrir, integrar con squash (y borrar la rama), devolver con motivo o rechazar; vista <code>returned</code> para leer el último comentario del revisor y retomar la rama; y <code>repos pr br</code> para limpiar ramas locales sin remoto ligadas a PRs cerrados/merged o sin PR (además del aviso automático al iniciar <code>repos</code>).</p>
-              <pre class="doc-code"><code>repos pr                                                     # Menú interactivo de PRs
-repos pr br                                                  # Limpiar ramas locales sin remoto (PR cerrados y sin PR)
-repos pr br --pr-only -y --json                              # Borrar solo ramas con PR cerrado/merged sin TTY
-repos new pr --title "OAuth" --body-file ./pr.md --draft     # Atajo de repos pr create
-repos pr edit --ready --body "Listo para revisión"
-repos review --reviewer @lider --body "Listo para QA"        # Atajo de repos pr review
-repos inbox --merge 42 --title "feat/login (#42)" --json     # Atajo de repos pr inbox
-repos inbox --return 42 --reason "Agregar test unitario"
-repos returned --resume 42 --comment "Tests agregados"       # Atajo de repos pr returned</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos linear · login · link · backlog · logout</span>
-                <h4>Integración opcional con Linear (Backlog + autocompletado)</h4>
-                <p>Conecta tu Personal API Key, vincula un equipo/proyecto al repo raíz, consulta solo el Backlog y autocompleta códigos de tarea en CLI y VS Code DX.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Completamente opcional y <strong>100% resiliente</strong>: si nunca inicias sesión ni vinculas un proyecto, <code>repos</code> no realiza llamadas de red ni cambia su comportamiento actual. Al conectar una <strong>Personal API Key</strong> (<em>Preferences → Security &amp; Access → Personal API keys → New API key → Full access → All teams</em>, guardada localmente en <code>linear-auth.json</code> con permisos <code>0600</code> o vía <code>LINEAR_API_KEY</code>) y vincular un equipo/proyecto en <code>repos.config.json</code>, consulta únicamente tareas en estado <strong>Backlog</strong> (caché local de 2 min) para evitar duplicar el Kanban de PRs y habilita autocompletado de códigos en creación de ramas, PRs, commits y el panel lateral DX de VS Code.</p>
-              <pre class="doc-code"><code>repos linear                                         # Panel TUI: login, vincular proyecto o navegar Backlog
-repos linear login                                   # Guardar Personal API Key con instrucciones guiadas
-repos linear link                                    # Vincular equipo/proyecto de Linear en repos.config.json
-repos linear backlog [--json]                        # Listar tareas en Backlog del proyecto vinculado
-repos linear status [--json]                         # Verificar sesión y proyecto vinculado
-repos linear logout                                  # Cerrar sesión y borrar API Key local (alias: logouth)</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">VS Code · repos-vscode.vsix</span>
-                <h4>Extensión oficial de VS Code DX integrada</h4>
-                <p>Circuito de ramas multi-workspace, panel unificado de Pull Requests (Kanban + Backlog Linear + Comparador + creación nativa rama+PR) y sincronización automática con Source Control.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Se instala y auto-actualiza automáticamente junto a <code>repos</code> en VS Code, Cursor, Windsurf, Antigravity y VSCodium (desactivable con <code>--no-vscode</code> o <code>REPOS_NO_VSCODE=1</code>). Cuenta con <strong>2 secciones unificadas en la Activity Bar</strong> (diseño nativo VS Code DX, sincronizadas en tiempo real con la consola al pulsar <code>t</code>, con pestaña central única garantizada y sincronización automática de <strong>Source Control</strong> vía API de <code>vscode.git</code>): <strong>1) Repos DX · Circuito</strong> con barra compacta de 2 filas, drawers plegables de acciones agrupadas (<code>⚡</code>) y filtros (<code>⌕</code>), grafo SVG de pistas y badges <code>+N nuevos</code> / <code>⚙ infra</code>; y <strong>2) Repos DX · Pull Requests</strong> que muestra el resumen Kanban y —cuando no hay ningún PR seleccionado— aprovecha el espacio lateral para listar el <strong>Backlog de Linear</strong> con buscador y creación en 1 clic; al abrir cualquier PR, el panel lateral se transforma automáticamente en el <strong>Comparador PR</strong> (commits, archivos <code>Visto ✓</code>, <strong>◎ Guía Fantasma</strong>, <strong>⇄ Lado a Lado</strong> y guía inline en <code>vscode.diff</code>). En el centro ofrece Tablero Kanban en 4 columnas, modal DX nativo <strong>Nueva Rama + PR borrador</strong> con autocompletado Linear, notificación inicial y modal de onboarding para conectar Linear (<code>repos.connectLinear</code>), vista dedicada de cuota de API de GitHub con contador en vivo e indicador flotante animado no bloqueante al integrar PRs.</p>
-              <pre class="doc-code"><code>bun run build:vscode                                    # Compila y empaqueta dist/repos-vscode.vsix
-code --install-extension dist/repos-vscode.vsix --force  # Instalación manual inmediata</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos upgrade · auto-actualización discreta</span>
-                <h4>Actualización silenciosa en segundo plano y comando manual</h4>
-                <p>Comprueba nuevas releases cada 6 horas sin bloquear la terminal y actualiza el binario o paquete npm de forma atómica.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Al ejecutar comandos normales, <code>repos</code> comprueba discretamente en segundo plano si existe una versión más reciente en GitHub Releases (cada 6h, sin salida en consola ni interferencia con <code>--json</code> o <code>shell-init</code>), valida la cabecera del binario (ELF/PE) y lo reemplaza de forma atómica. En el siguiente arranque TUI muestra un aviso discreto de una sola vez. Desactivable con <code>REPOS_NO_AUTO_UPDATE=1</code>.</p>
-              <pre class="doc-code"><code>repos upgrade                  # Comprobar y actualizar inmediatamente
-repos upgrade --check --json   # Solo verificar si hay una versión nueva
-repos upgrade --force          # Reinstalar la última versión</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos doctor</span>
-                <h4>Diagnóstico y recuperación asistida</h4>
-                <p>Identifica bloqueos, conflictos, secretos, problemas de credenciales o rechazos de push y aplica soluciones al instante.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Inspecciona bloqueos <code>.git/*.lock</code>, identidad Git faltante, merges/rebases/cherry-picks en curso, <code>HEAD</code> desacoplado, secretos sin ignorar, sesión y permisos en GitHub, ramas divergidas y rechazos de push (<code>GH006</code> rama protegida, <code>GH013</code> secretos, <code>GH001</code> archivos &gt;100 MB), proponiendo acciones seguras en TUI o vía <code>--fix</code>.</p>
-              <pre class="doc-code"><code>repos doctor                     # Diagnóstico interactivo con menú de soluciones
-repos doctor --no-network        # Solo comprobaciones locales sin red
-repos doctor --fix all --json    # Aplicar todas las soluciones headless seguras</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos config</span>
-                <h4>Panel de configuración en 3 niveles por repo y rama</h4>
-                <p>Edita <code>[root]</code> y cada sub-repo por rama con cuadro informativo lateral, commit aislado y push automático.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Navega <strong>1) Repositorio</strong> (<code>[root]</code> primero y sub-repos abajo) → <strong>2) Rama</strong> → <strong>3) Parámetros</strong> con ayuda contextual al costado. Crea los archivos faltantes (<code>repos.config.json</code>, <code>auto-repo.json</code>, <code>auto.json</code>, <code>.repos.json</code>, <code>.repos/focus/&lt;rama&gt;.json</code>), hace un commit aislado únicamente de esos archivos y sube a <code>origin/&lt;rama&gt;</code> usando un worktree temporal si editas una rama distinta a la activa.</p>
-              <pre class="doc-code"><code>repos config                                                  # Panel TUI de 3 niveles
-repos config show --repo root --branch main --json            # Inspeccionar config root
-repos config set focusGuard block --repo root --branch main   # Bloquear commits fuera de focus
-repos config set stack nx --repo mi-monorepo --branch main    # Forzar stack (auto|nx|none)
-repos config set auto-repo pnpm --repo api --branch develop   # Editar otra rama vía worktree</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">Nx · auto-install</span>
-                <h4>Sincronización silenciosa de dependencias raíz en monorepos Nx</h4>
-                <p>Mantiene <code>node_modules</code> al día en segundo plano al cambiar de rama, enfocar o bajar cambios de otros módulos.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>Detecta repositorios Nx automáticamente (<code>stack: "auto"</code> por <code>nx.json</code> / <code>package.json</code>) o por configuración explícita (<code>stack: "nx"</code>). Calcula una huella SHA-256 de la raíz y de todos los <code>package.json</code> internos (guardada en <code>.git/repos-nx-install.json</code> sin ensuciar <code>git status</code>). Solo si falta <code>node_modules</code> o cambiaron dependencias, lanza el gestor configurado (<code>pnpm</code>, <code>npm</code>, <code>yarn</code>, <code>bun</code>) en segundo plano. Puede desactivarse con <code>stack: "none"</code>.</p>
-              <pre class="doc-code"><code>repos config set stack nx --repo monorepo --branch main    # Activar explícitamente
-repos config set stack none --repo monorepo --branch main  # Desactivar en este repo</code></pre>
-            </div>
-          </details>
-
-          <details class="doc-card">
-            <summary class="doc-summary">
-              <div class="doc-summary-main">
-                <span class="doc-cmd">repos setup · init · docs</span>
-                <h4>Verificación inicial, inicialización y documentación</h4>
-                <p>Comprueba requisitos previos al arrancar, crea workspaces padre, enlaza organizaciones y genera la guía local.</p>
-              </div>
-              <span class="doc-chevron" aria-hidden="true"></span>
-            </summary>
-            <div class="doc-body">
-              <p>En la primera ejecución verifica <code>git</code>, <code>gh</code>, sesión activa en GitHub e identidad global (<code>user.name</code> y <code>user.email</code>). Permite crear un repo padre unificado con protección de sub-repos (<code>repos init root</code>), enlazar un repo de unificación desde un sub-repo suelto, generar plantillas <code>auto.json</code> / <code>auto-repo.json</code> y regenerar <code>CLI_CONFIG_GUIDE.md</code>.</p>
-              <pre class="doc-code"><code>repos setup [--check] [--from-gh] [--name "Nombre" --email "correo@org.com"]
-repos init root --org mi-org --name mi-workspace --remote
-repos init --org mi-org --root-repo mi-workspace --clone-root
-repos init --org mi-org --no-root-repo
-repos init auto · repos init auto-repo · repos docs</code></pre>
-            </div>
-          </details>
-        </div>
-
-        <!-- Config files & Exit codes -->
-        <div class="specs-grid">
-          <div class="spec-block">
-            <h3 class="subsection-title">Archivos de configuración</h3>
-            <div class="table-wrap">
-              <table class="fluent-table">
-                <thead>
-                  <tr>
-                    <th>Archivo</th>
-                    <th>Ubicación</th>
-                    <th>Propósito</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><code>repos.config.json</code></td>
-                    <td>Raíz del padre</td>
-                    <td>Org, workspace, editor, <code>editorProfile</code>, <code>focusGuard</code>, ramas protegidas, <code>ignoreFiles</code>, reglas de commit y proyecto <code>linear</code> opcional.</td>
-                  </tr>
-                  <tr>
-                    <td><code>linear-auth.json</code></td>
-                    <td>Datos locales (<code>0600</code>)</td>
-                    <td>Personal API Key opcional de Linear (fuera de Git, reemplazable por <code>LINEAR_API_KEY</code>).</td>
-                  </tr>
-                  <tr>
-                    <td><code>.repos.json</code></td>
-                    <td>Raíz de cada repo</td>
-                    <td>Stack (<code>auto</code>/<code>nx</code>/<code>none</code>), carpetas ancladas (<code>focusPins</code>) y ramas destino (<code>toPins</code>).</td>
-                  </tr>
-                  <tr>
-                    <td><code>.repos/focus/&lt;rama&gt;.json</code></td>
-                    <td>Raíz de cada repo</td>
-                    <td>Foco inicial compartido de una rama específica sin colisiones entre ramas.</td>
-                  </tr>
-                  <tr>
-                    <td><code>auto.json</code></td>
-                    <td>Raíz de cada repo</td>
-                    <td>Scripts <code>npm run</code> automáticos: <code>commands_down</code>, <code>commands_commit</code> y <code>commands_up</code>.</td>
-                  </tr>
-                  <tr>
-                    <td><code>auto-repo.json</code></td>
-                    <td>Raíz de cada repo</td>
-                    <td>Instalador automático tras clonar y en <code>repos pull</code> (<code>npm</code>, <code>pnpm</code>, <code>yarn</code>, <code>bun</code>, <code>uv</code>, <code>go</code>, <code>cargo</code>, etc.).</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="spec-block">
-            <h3 class="subsection-title">Modo sin TTY y códigos de salida</h3>
-            <p class="spec-intro">
-              Sin terminal interactiva (o con <code>--non-interactive</code>), <code>repos</code> nunca monta la TUI, desactiva prompts interactivos de Git y devuelve JSON estructurado con <code>--json</code>.
-            </p>
-            <div class="table-wrap">
-              <table class="fluent-table">
-                <thead>
-                  <tr>
-                    <th>Código</th>
-                    <th>Significado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><code>0</code></td>
-                    <td>Operación completada con éxito.</td>
-                  </tr>
-                  <tr>
-                    <td><code>1</code></td>
-                    <td>Error de ejecución (Git, GitHub CLI, red, permisos o script fallido).</td>
-                  </tr>
-                  <tr>
-                    <td><code>2</code></td>
-                    <td>Error de uso o flags/confirmaciones requeridas (<code>--accept</code>, <code>-y</code>, <code>-m</code>).</td>
-                  </tr>
-                  <tr>
-                    <td><code>3</code></td>
-                    <td>Conflictos detectados que requieren resolución.</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+        <div style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;">
+          <a href="./docs.html" class="btn btn-primary">Abrir documentación completa</a>
+          <a href="./docs.html#modos" class="btn btn-secondary">Modos de operación (A / B)</a>
+          <a href="./docs.html#auto-update" class="btn btn-secondary">Auto-update y upgrade</a>
         </div>
       </div>
     </section>
@@ -1174,11 +806,11 @@ repos init auto · repos init auto-repo · repos docs</code></pre>
         <strong>repos</strong> · DevToolsCli · TypeScript + React (Ink) + Bun
       </div>
       <div class="footer-links">
+        <a href="./docs.html">Documentación</a>
         <a href="https://devtoolscli.github.io/.github/">Catálogo DevToolsCli</a>
         <a href="https://www.npmjs.com/package/@devtoolscli/repos" target="_blank" rel="noopener">npm</a>
         <a href="./install.sh">install.sh</a>
         <a href="./install.ps1">install.ps1</a>
-        <a href="https://github.com/DevToolsCli/repos/blob/main/CLI_CONFIG_GUIDE.md" target="_blank" rel="noopener">Guía de configuración</a>
         <a href="https://github.com/DevToolsCli/repos/releases" target="_blank" rel="noopener">Releases</a>
         <a href="https://github.com/DevToolsCli/repos" target="_blank" rel="noopener">GitHub</a>
       </div>
