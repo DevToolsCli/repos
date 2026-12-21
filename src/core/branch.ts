@@ -13,7 +13,13 @@ import {
 } from './config.ts';
 import { writeDxContext } from './dxContext.ts';
 import { git, gitOut } from './exec.ts';
-import { isNxRepo, recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
+import {
+  isNxRepo,
+  isNxRootUpToDate,
+  recordNxRootInstalled,
+  runNxRootInstallSync,
+  triggerNxAutoInstall,
+} from './nx.ts';
 import {
   createPr,
   loadPrCache,
@@ -717,6 +723,9 @@ export function pullBranch(
     );
   }
 
+  const autoCfg = !opts.noHooks ? loadAutoConfig(repoDir) : null;
+  const hasCommandsDown = Boolean(autoCfg?.commandsDown.length);
+
   let installedManager: string | undefined;
   if (!opts.noInstall) {
     const inst = runAutoRepoInstall(repoDir, { nonInteractive, quiet: opts.quiet });
@@ -731,18 +740,27 @@ export function pullBranch(
     if (inst.ran && inst.manager) {
       installedManager = inst.manager.label;
       recordNxRootInstalled(repoDir, inst.manager.key);
+    } else if (
+      hasCommandsDown &&
+      process.env.REPOS_DISABLE_NX_AUTO !== '1' &&
+      isNxRepo(repoDir) &&
+      !isNxRootUpToDate(repoDir)
+    ) {
+      // Run Nx root install synchronously BEFORE commands_down so package managers
+      // (like npm) never run after hooks such as `npm run openapi` and prune generated packages.
+      const nxSync = runNxRootInstallSync(repoDir);
+      if (nxSync.ran && nxSync.ok && nxSync.manager) {
+        installedManager = `${nxSync.manager} install`;
+      }
     } else {
       triggerNxAutoInstall(repoDir);
     }
   }
 
   const hooksRun: string[] = [];
-  if (!opts.noHooks) {
-    const autoCfg = loadAutoConfig(repoDir);
-    if (autoCfg?.commandsDown.length) {
-      runNpmScripts(repoDir, autoCfg.commandsDown, 'commands_down', { nonInteractive, quiet: opts.quiet });
-      hooksRun.push(...autoCfg.commandsDown);
-    }
+  if (hasCommandsDown && autoCfg) {
+    runNpmScripts(repoDir, autoCfg.commandsDown, 'commands_down', { nonInteractive, quiet: opts.quiet });
+    hooksRun.push(...autoCfg.commandsDown);
   }
 
   return { branch, pulled: true, installedManager, hooksRun };
@@ -1285,6 +1303,13 @@ export function pullOriginBeforeCommit(
   if (!opts.noHooks) {
     const autoCfg = loadAutoConfig(repoDir);
     if (autoCfg?.commandsDown.length) {
+      if (
+        process.env.REPOS_DISABLE_NX_AUTO !== '1' &&
+        isNxRepo(repoDir) &&
+        !isNxRootUpToDate(repoDir)
+      ) {
+        runNxRootInstallSync(repoDir);
+      }
       runNpmScripts(repoDir, autoCfg.commandsDown, 'commands_down', { nonInteractive, quiet: opts.quiet });
       hooksDownRun.push(...autoCfg.commandsDown);
     }

@@ -2514,4 +2514,55 @@ exit 1
     expect(blockedPr.status).toBe(1);
     expect(JSON.parse(blockedPr.stderr).error.code).toBe('NO_FOCUS_SET');
   });
+
+  test('repos pull runs Nx install synchronously BEFORE commands_down so generated node_modules/@api is never pruned afterward', () => {
+    const wsDir = path.join(tmpBase, 'nx-pull-order-ws');
+    fs.mkdirSync(wsDir, { recursive: true });
+    const { work } = initBareAndClone(wsDir, 'nx-openapi-app');
+
+    // Configure Nx monorepo with commands_down: ["openapi"] (no auto-repo.json)
+    fs.writeFileSync(path.join(work, 'nx.json'), '{}\n');
+    fs.mkdirSync(path.join(work, 'packages', 'app-a'), { recursive: true });
+    fs.writeFileSync(
+      path.join(work, 'package.json'),
+      JSON.stringify(
+        {
+          name: '@org/source',
+          private: true,
+          workspaces: ['packages/*'],
+          scripts: {
+            openapi:
+              'node -e "const fs=require(\'fs\'); fs.mkdirSync(\'node_modules/@api\',{recursive:true}); fs.writeFileSync(\'node_modules/@api/api.js\',\'export default {};\\n\'); fs.appendFileSync(\'.order.log\',\'openapi\\n\');"',
+          },
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(work, 'packages', 'app-a', 'package.json'),
+      JSON.stringify({ name: '@org/app-a', version: '0.0.0', private: true }, null, 2)
+    );
+    fs.writeFileSync(
+      path.join(work, 'auto.json'),
+      JSON.stringify({ commands_up: [], commands_down: ['openapi'] }, null, 2)
+    );
+    run('git', ['add', '-A'], work);
+    run('git', ['commit', '-m', 'chore: add nx + auto.json'], work);
+    run('git', ['push', 'origin', 'main'], work);
+
+    // Run `repos pull --json` with Nx auto-install enabled (NOT disabled!)
+    const pullRes = runRepos(['pull', '--json'], work);
+    expect(pullRes.status).toBe(0);
+    const pullData = JSON.parse(pullRes.stdout).data;
+    expect(pullData.hooksRun).toEqual(['openapi']);
+    expect(pullData.installedManager).toBe('npm install');
+
+    // `node_modules/@api/api.js` created by `openapi` MUST exist and remain intact (not pruned by a late npm install)
+    expect(fs.existsSync(path.join(work, 'node_modules', '@api', 'api.js'))).toBe(true);
+    // And the workspace package symlink MUST also exist (proving npm install actually ran first)
+    expect(fs.existsSync(path.join(work, 'node_modules', '@org', 'app-a'))).toBe(true);
+    // And Nx root state is already recorded as up-to-date so no late background install will trigger
+    expect(fs.existsSync(path.join(work, '.git', 'repos-nx-install.json'))).toBe(true);
+  });
 });
