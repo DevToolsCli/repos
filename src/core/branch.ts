@@ -13,7 +13,7 @@ import {
 } from './config.ts';
 import { writeDxContext } from './dxContext.ts';
 import { git, gitOut } from './exec.ts';
-import { recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
+import { isNxRepo, recordNxRootInstalled, triggerNxAutoInstall } from './nx.ts';
 import {
   createPr,
   loadPrCache,
@@ -388,6 +388,10 @@ export interface CreateBranchOptions {
   prBody?: string;
   prBodyFile?: string;
   noPr?: boolean;
+  focus?: string;
+  cwd?: string;
+  noAutoFocus?: boolean;
+  allowOutsideFocus?: boolean;
   nonInteractive?: boolean;
 }
 
@@ -395,9 +399,75 @@ export interface CreateBranchResult {
   branch: string;
   base: string;
   commitMessage: string;
+  focus?: string | null;
+  focusWarning?: string;
   pr?: PrCacheEntry | null;
   prWarning?: string;
   dirtyWarning: boolean;
+}
+
+export function inferSubfolderFromCwd(repoDir: string, cwd = process.cwd()): string | null {
+  if (!repoDir || !cwd) return null;
+  const absRepo = path.resolve(repoDir);
+  const absCwd = path.resolve(cwd);
+  const rel = path.relative(absRepo, absCwd);
+  if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  const norm = normalizeRelPath(rel);
+  if (!norm) return null;
+  const parts = norm.split('/');
+  if (parts.some((p) => !p || p === '.' || p === '..' || p.startsWith('.') || IGNORE_FOCUS_DIRS.has(p))) {
+    return null;
+  }
+  try {
+    return normalizeSubfolder(absRepo, norm);
+  } catch {
+    return null;
+  }
+}
+
+export function requiresComponentFocus(repoDir: string): boolean {
+  return isNxRepo(repoDir) || getFocusPins(repoDir).length > 0;
+}
+
+export interface MissingFocusCheckResult {
+  blocked: boolean;
+  warning?: string;
+  errorMessage?: string;
+  pins: string[];
+}
+
+export function checkMissingFocusGuard(
+  ctx: WorkspaceContext,
+  repoDir: string,
+  repoName: string,
+  branch: string,
+  actionLabel: string,
+  opts: { effectiveFocus?: string | null; allowOutsideFocus?: boolean } = {}
+): MissingFocusCheckResult {
+  const pins = getFocusPins(repoDir);
+  const mode = ctx.config.focusGuard || 'off';
+  if (mode === 'off' || opts.allowOutsideFocus) return { blocked: false, pins };
+  if (ctx.config.protectedBranches.includes(branch) || BASE_BRANCHES.includes(branch)) {
+    return { blocked: false, pins };
+  }
+  const focus =
+    opts.effectiveFocus !== undefined ? opts.effectiveFocus : getFocusForBranch(ctx, repoName, branch);
+  if (focus) return { blocked: false, pins };
+  if (!requiresComponentFocus(repoDir)) return { blocked: false, pins };
+
+  const pinsHint = pins.length ? ` Anclados: ${pins.slice(0, 4).join(', ')}.` : '';
+  if (mode === 'block') {
+    return {
+      blocked: true,
+      pins,
+      errorMessage: `focusGuard=block: no hay un componente/carpeta en focus para ${actionLabel} en "${repoName}" (${branch}). Entra en la carpeta del componente, usa "repos focus <carpeta>" (o "--focus <carpeta>") o pasa "--allow-outside-focus".${pinsHint}`,
+    };
+  }
+  return {
+    blocked: false,
+    pins,
+    warning: `focusGuard=warn: ${actionLabel} sin componente en focus en "${repoName}" (${branch}). Usa "repos focus <carpeta>" para enfocar un componente.${pinsHint}`,
+  };
 }
 
 export function createBranch(
@@ -407,6 +477,7 @@ export function createBranch(
 ): CreateBranchResult {
   const { branch } = opts;
   const nonInteractive = opts.nonInteractive ?? true;
+  const repoName = path.basename(repoDir);
   if (!branch) throw new ReposError('Falta el nombre de la rama.', EXIT_USAGE, 'MISSING_BRANCH');
   if (!git(repoDir, ['check-ref-format', '--branch', branch]).ok) {
     throw new ReposError(`"${branch}" no es un nombre de rama valido.`, EXIT_USAGE, 'INVALID_BRANCH_NAME');
@@ -417,6 +488,22 @@ export function createBranch(
     throw new ReposError('El HEAD esta desacoplado (detached). Cambia a una rama antes de crear otra.', EXIT_ERROR);
   }
   const base = opts.base || current;
+
+  const explicitFocus = opts.focus ? normalizeSubfolder(repoDir, opts.focus) : null;
+  const inferredFocus = !explicitFocus && !opts.noAutoFocus ? inferSubfolderFromCwd(repoDir, opts.cwd) : null;
+  const targetFocus = explicitFocus || inferredFocus;
+
+  const focusCheck = checkMissingFocusGuard(ctx, repoDir, repoName, branch, `crear rama "${branch}"`, {
+    effectiveFocus: targetFocus,
+    allowOutsideFocus: opts.allowOutsideFocus,
+  });
+  if (focusCheck.blocked) {
+    throw new ReposError(focusCheck.errorMessage!, EXIT_ERROR, 'NO_FOCUS_SET', {
+      repo: repoName,
+      branch,
+      pins: focusCheck.pins,
+    });
+  }
 
   if (!git(repoDir, ['remote', 'get-url', 'origin']).ok) {
     throw new ReposError('Este repo no tiene remoto "origin".', EXIT_ERROR, 'NO_ORIGIN');
@@ -465,6 +552,12 @@ export function createBranch(
 
   savePrCacheEntry(repoDir, branch, { ...(loadPrCache(repoDir)[branch] || {}), base, draft: !opts.noPr });
 
+  let appliedFocus: string | null = null;
+  if (targetFocus) {
+    const focRes = setFocusForBranch(ctx, repoDir, branch, targetFocus);
+    appliedFocus = focRes.focus;
+  }
+
   let pr: PrCacheEntry | null = null;
   let prWarning: string | undefined;
   if (!opts.noPr) {
@@ -489,9 +582,19 @@ export function createBranch(
     /* ignore */
   }
 
-  writeDxContext({ repoDir, targetDir: repoDir, branch, source: 'new-branch' });
+  const targetDir = appliedFocus ? path.join(repoDir, appliedFocus) : repoDir;
+  writeDxContext({ repoDir, repoName, targetDir, branch, source: 'new-branch' });
 
-  return { branch, base, commitMessage, pr, prWarning, dirtyWarning };
+  return {
+    branch,
+    base,
+    commitMessage,
+    focus: appliedFocus,
+    focusWarning: focusCheck.warning,
+    pr,
+    prWarning,
+    dirtyWarning,
+  };
 }
 
 export interface DeleteBranchResult {
@@ -618,8 +721,9 @@ export function pullBranch(
   if (!opts.noInstall) {
     const inst = runAutoRepoInstall(repoDir, { nonInteractive, quiet: opts.quiet });
     if (inst.ran && !inst.ok) {
+      const detail = inst.output ? `\n${inst.output}` : '';
       throw new ReposError(
-        `Fallo la instalacion automatica "${inst.manager?.label}" (codigo ${inst.status}).`,
+        `Fallo la instalacion automatica "${inst.manager?.label}" (codigo ${inst.status}).${detail}`,
         EXIT_ERROR,
         'AUTO_REPO_INSTALL_FAILED'
       );
@@ -1185,7 +1289,6 @@ export function pullOriginBeforeCommit(
       hooksDownRun.push(...autoCfg.commandsDown);
     }
   }
-  triggerNxAutoInstall(repoDir);
   return { ok: true, baseBranch, hooksDownRun };
 }
 
@@ -1257,6 +1360,7 @@ export function executeCommitAndPush(
   }
 
   const ready = markPrReadyIfDraft(ctx, repoDir, branch, nonInteractive);
+  triggerNxAutoInstall(repoDir);
   return {
     branch,
     message,

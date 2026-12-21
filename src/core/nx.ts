@@ -5,13 +5,20 @@ import path from 'node:path';
 import { AUTO_REPO_MANAGERS, AutoRepoManager, loadAutoRepoManager } from './auto.ts';
 import { gitPathFor, loadRepoPinsConfig } from './config.ts';
 import { IS_WIN, runCommand } from './exec.ts';
+import {
+  acquireNxLock,
+  isNxInstallRunning,
+  releaseNxLock,
+  waitForNxInstallLock,
+  withNxInstallLock,
+} from './nxLock.ts';
 import { RepoStack } from './types.ts';
+
+export { isNxInstallRunning, waitForNxInstallLock, withNxInstallLock };
 
 const JS_MANAGER_KEYS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const STATE_FILENAME = 'repos-nx-install.json';
-const LOCK_FILENAME = 'repos-nx-install.lock';
 const LOG_FILENAME = 'repos-nx-install.log';
-const LOCK_MAX_AGE_MS = 15 * 60 * 1000;
 
 const ROOT_DEP_FILES = [
   'package.json',
@@ -46,11 +53,6 @@ interface NxInstallState {
   hash: string;
   manager: string;
   updatedAt: string;
-}
-
-interface NxInstallLock {
-  pid: number;
-  startedAt: number;
 }
 
 function readJsonSafe(file: string): Record<string, unknown> | null {
@@ -195,10 +197,6 @@ function stateFilePath(repoDir: string): string | null {
   return gitPathFor(repoDir, STATE_FILENAME);
 }
 
-function lockFilePath(repoDir: string): string | null {
-  return gitPathFor(repoDir, LOCK_FILENAME);
-}
-
 function logFilePath(repoDir: string): string | null {
   return gitPathFor(repoDir, LOG_FILENAME);
 }
@@ -253,64 +251,6 @@ export function isNxRootUpToDate(repoDir: string): boolean {
   if (saved.manager !== mgr.key) return false;
   const currentHash = computeNxDepsFingerprint(repoDir, mgr.key);
   return saved.hash === currentHash;
-}
-
-function isPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    return code === 'EPERM';
-  }
-}
-
-export function isNxInstallRunning(repoDir: string): boolean {
-  const lockFile = lockFilePath(repoDir);
-  if (!lockFile || !fs.existsSync(lockFile)) return false;
-  try {
-    const raw = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as Partial<NxInstallLock>;
-    const pid = Number(raw.pid);
-    const startedAt = Number(raw.startedAt || 0);
-    const expired = Date.now() - startedAt > LOCK_MAX_AGE_MS;
-    if (!expired && isPidAlive(pid)) {
-      return true;
-    }
-    // Stale lock -> clean it up
-    fs.unlinkSync(lockFile);
-  } catch {
-    try {
-      fs.unlinkSync(lockFile);
-    } catch {
-      /* ignore */
-    }
-  }
-  return false;
-}
-
-function acquireNxLock(repoDir: string): string | null {
-  const lockFile = lockFilePath(repoDir);
-  if (!lockFile) return null;
-  // Clean stale lock if needed before trying atomic create
-  if (isNxInstallRunning(repoDir)) return null;
-  try {
-    fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-    const payload: NxInstallLock = { pid: process.pid, startedAt: Date.now() };
-    fs.writeFileSync(lockFile, JSON.stringify(payload), { flag: 'wx', encoding: 'utf8' });
-    return lockFile;
-  } catch {
-    return null;
-  }
-}
-
-function releaseNxLock(lockFile: string | null): void {
-  if (!lockFile) return;
-  try {
-    fs.unlinkSync(lockFile);
-  } catch {
-    /* ignore */
-  }
 }
 
 export interface NxSyncResult {

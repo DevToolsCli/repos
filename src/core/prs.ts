@@ -49,10 +49,44 @@ export function resolveBodyText(body?: string, bodyFile?: string): string | unde
   return body;
 }
 
-export function resolveBranchPr(repoDir: string, branch: string, nonInteractive = true): PrCacheEntry | null {
-  const prs = loadPrCache(repoDir);
-  const saved = prs[branch];
-  const target = saved?.id ? String(saved.id) : branch;
+interface GhPrViewPayload {
+  number: number;
+  url: string;
+  title: string;
+  isDraft: boolean;
+  state: string;
+  baseRefName?: string;
+}
+
+export function isPrNotFoundError(stderrOrStdout: string): boolean {
+  const low = String(stderrOrStdout || '').toLowerCase();
+  return (
+    low.includes('no pull requests found') ||
+    low.includes('could not resolve to a pullrequest') ||
+    low.includes('could not resolve to a pull request') ||
+    low.includes('http 404') ||
+    low.includes('not found')
+  );
+}
+
+function toPrCacheEntry(data: GhPrViewPayload, saved?: PrCacheEntry): PrCacheEntry {
+  const state = String(data.state || '').toUpperCase() || undefined;
+  return {
+    ...(saved || {}),
+    id: data.number,
+    url: data.url,
+    title: data.title,
+    base: data.baseRefName || saved?.base || undefined,
+    draft: state === 'OPEN' ? Boolean(data.isDraft) : false,
+    state,
+  };
+}
+
+function queryPrView(
+  repoDir: string,
+  target: string,
+  nonInteractive: boolean
+): { ok: true; data: GhPrViewPayload } | { ok: false; notFound: boolean; error: string } {
   const r = gh(
     repoDir,
     ['pr', 'view', target, '--json', 'number,url,title,body,isDraft,state,baseRefName'],
@@ -60,29 +94,113 @@ export function resolveBranchPr(repoDir: string, branch: string, nonInteractive 
   );
   if (r.ok && r.stdout) {
     try {
-      const data = JSON.parse(r.stdout) as {
-        number: number;
-        url: string;
-        title: string;
-        isDraft: boolean;
-        state: string;
-        baseRefName?: string;
-      };
-      const info: PrCacheEntry = {
-        ...(saved || {}),
-        id: data.number,
-        url: data.url,
-        title: data.title,
-        base: data.baseRefName || saved?.base || undefined,
-        draft: Boolean(data.isDraft),
-        state: data.state,
-      };
-      savePrCacheEntry(repoDir, branch, info);
-      return info;
+      const data = JSON.parse(r.stdout) as GhPrViewPayload;
+      if (data && typeof data.number === 'number') {
+        return { ok: true, data };
+      }
     } catch {
-      /* fallback */
+      /* parse fallback */
     }
   }
+  const errText = `${r.stderr}\n${r.stdout}`.trim();
+  return { ok: false, notFound: isPrNotFoundError(errText), error: errText };
+}
+
+function queryOpenPrForBranch(
+  repoDir: string,
+  branch: string,
+  nonInteractive: boolean
+): GhPrViewPayload | null {
+  const r = gh(
+    repoDir,
+    [
+      'pr',
+      'list',
+      '--head',
+      branch,
+      '--state',
+      'open',
+      '--limit',
+      '1',
+      '--json',
+      'number,url,title,body,isDraft,state,baseRefName',
+    ],
+    { nonInteractive }
+  );
+  if (!r.ok || !r.stdout) return null;
+  try {
+    const arr = JSON.parse(r.stdout) as GhPrViewPayload[];
+    if (Array.isArray(arr) && arr.length > 0 && typeof arr[0]?.number === 'number') {
+      return arr[0];
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function clearStalePrIdFromCache(repoDir: string, branch: string, saved?: PrCacheEntry): void {
+  if (!saved) return;
+  if (saved.base) {
+    savePrCacheEntry(repoDir, branch, { base: saved.base });
+  } else {
+    savePrCacheEntry(repoDir, branch, null);
+  }
+}
+
+export function resolveBranchPr(repoDir: string, branch: string, nonInteractive = true): PrCacheEntry | null {
+  const prs = loadPrCache(repoDir);
+  const saved = prs[branch];
+
+  // 1. Query by branch name first so a newly created PR replaces an older closed/deleted cached ID
+  const byBranch = queryPrView(repoDir, branch, nonInteractive);
+  if (byBranch.ok) {
+    const branchState = String(byBranch.data.state || '').toUpperCase();
+    if (branchState === 'OPEN') {
+      const info = toPrCacheEntry(byBranch.data, saved);
+      savePrCacheEntry(repoDir, branch, info);
+      return info;
+    }
+    // Branch resolved to a CLOSED/MERGED PR — double-check if another OPEN PR exists for this head
+    const openPr = queryOpenPrForBranch(repoDir, branch, nonInteractive);
+    if (openPr) {
+      const info = toPrCacheEntry(openPr, saved);
+      savePrCacheEntry(repoDir, branch, info);
+      return info;
+    }
+    const info = toPrCacheEntry(byBranch.data, saved);
+    savePrCacheEntry(repoDir, branch, info);
+    return info;
+  }
+
+  // 2. Check open PRs by head branch in case `gh pr view <branch>` couldn't resolve it directly
+  const openPr = queryOpenPrForBranch(repoDir, branch, nonInteractive);
+  if (openPr) {
+    const info = toPrCacheEntry(openPr, saved);
+    savePrCacheEntry(repoDir, branch, info);
+    return info;
+  }
+
+  // 3. Fall back to cached PR ID if present, clearing stale/deleted entries when GitHub confirms 404
+  if (saved?.id) {
+    const byId = queryPrView(repoDir, String(saved.id), nonInteractive);
+    if (byId.ok) {
+      const info = toPrCacheEntry(byId.data, saved);
+      savePrCacheEntry(repoDir, branch, info);
+      return info;
+    }
+    if (byId.notFound) {
+      clearStalePrIdFromCache(repoDir, branch, saved);
+      return null;
+    }
+    return saved;
+  }
+
+  if (byBranch.notFound) {
+    clearStalePrIdFromCache(repoDir, branch, saved);
+    return null;
+  }
+
   return saved || null;
 }
 
@@ -99,6 +217,13 @@ export interface CreatePrOptions {
 }
 
 export function createPr(repoDir: string, opts: CreatePrOptions): PrCacheEntry {
+  if (opts.branch && opts.base && opts.branch === opts.base) {
+    throw new ReposError(
+      `No puedes crear un PR desde "${opts.branch}" hacia la misma rama "${opts.base}". Crea primero una rama de trabajo con "repos new branch <nombre>".`,
+      EXIT_ERROR,
+      'SAME_BRANCH_PR'
+    );
+  }
   const title = (opts.title || opts.branch).trim();
   const body = resolveBodyText(opts.body, opts.bodyFile) ?? '';
   const args = ['pr', 'create', '--title', title, '--body', body, '--base', opts.base, '--head', opts.branch];
@@ -258,22 +383,26 @@ export function markPrReadyIfDraft(
   if (ctx.config.protectedBranches.includes(branch)) return { changed: false, pr: null };
   const prs = loadPrCache(repoDir);
   let pr: PrCacheEntry | null = prs[branch] || null;
-  if (pr && pr.draft === false) return { changed: false, pr };
-  if (!pr) pr = resolveBranchPr(repoDir, branch, nonInteractive);
-  if (!pr || !pr.draft) return { changed: false, pr };
+  if (pr && pr.draft === false && (!pr.state || pr.state === 'OPEN')) return { changed: false, pr };
+  if (!pr || !pr.id || (pr.state && pr.state !== 'OPEN')) {
+    pr = resolveBranchPr(repoDir, branch, nonInteractive);
+  }
+  if (!pr || !pr.id || !pr.draft || (pr.state && pr.state !== 'OPEN')) return { changed: false, pr };
 
-  const target = pr.id ? String(pr.id) : branch;
+  const target = String(pr.id);
   const r = gh(repoDir, ['pr', 'ready', target], { nonInteractive });
   if (r.ok) {
-    const next = { ...pr, draft: false };
+    const next = { ...pr, draft: false, state: 'OPEN' };
     savePrCacheEntry(repoDir, branch, next);
     return { changed: true, pr: next };
   }
   const v = resolveBranchPr(repoDir, branch, nonInteractive);
-  if (v && !v.draft) return { changed: false, pr: v };
+  if (!v || !v.id || !v.draft || (v.state && v.state !== 'OPEN')) {
+    return { changed: false, pr: v };
+  }
   return {
     changed: false,
-    pr,
+    pr: v,
     warning: (r.stderr || r.stdout || 'No se pudo pasar el PR a listo automaticamente.').trim(),
   };
 }

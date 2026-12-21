@@ -1,4 +1,4 @@
-﻿# Auto-instalador y actualizador de "repos" para Windows (sin permisos de administrador).
+# Auto-instalador y actualizador de "repos" para Windows (sin permisos de administrador).
 # Instala en %LOCALAPPDATA%\repos\bin y actualiza la variable PATH a nivel de USUARIO.
 # Apunta siempre a la ultima release en https://github.com/DevToolsCli/repos/releases/latest
 #
@@ -72,7 +72,7 @@ function Add-UserPath([string]$Dir) {
     if (-not $alreadyInUser) {
         $nextPath = if ($entries.Count -gt 0) { ($entries + $normTarget) -join ';' } else { $normTarget }
         [Environment]::SetEnvironmentVariable("Path", $nextPath, "User")
-        Write-Host "✓ Variable de entorno de usuario PATH actualizada (sin permisos de administrador): $normTarget" -ForegroundColor Green
+        Write-Host "[OK] Variable de entorno de usuario PATH actualizada (sin permisos de administrador): $normTarget" -ForegroundColor Green
     }
 
     # Actualizar PATH de la sesion actual para uso inmediato
@@ -109,24 +109,24 @@ function Ensure-PowerShellHook {
     $content = Get-Content $profilePath -Raw -ErrorAction SilentlyContinue
     if ($null -eq $content -or -not $content.Contains("repos shell-init")) {
         Add-Content -Path $profilePath -Value "`n# repos CLI (cd nativo en focus/into/unfocus)`nInvoke-Expression (repos shell-init powershell)"
-        Write-Host "✓ Hook de PowerShell agregado en $profilePath" -ForegroundColor Green
+        Write-Host "[OK] Hook de PowerShell agregado en $profilePath" -ForegroundColor Green
     }
 }
 
 if ($Uninstall) {
     if (Test-Path $BinDest) {
         Remove-Item -Force $BinDest
-        Write-Host "✓ repos desinstalado de $BinDest" -ForegroundColor Green
+        Write-Host "[OK] repos desinstalado de $BinDest" -ForegroundColor Green
     } else {
-        Write-Host "ℹ repos no estaba instalado en $BinDest" -ForegroundColor Yellow
+        Write-Host "[i] repos no estaba instalado en $BinDest" -ForegroundColor Yellow
     }
     Remove-UserPath $InstallDir
-    Write-Host "✓ Ruta removida del PATH de usuario." -ForegroundColor Green
+    Write-Host "[OK] Ruta removida del PATH de usuario." -ForegroundColor Green
     return
 }
 
 # Resolver ultima release sin depender exclusivamente del rate limit de la API
-Write-Host "→ Consultando la ultima release de $RepoSlug..." -ForegroundColor Cyan
+Write-Host "-> Consultando la ultima release de $RepoSlug..." -ForegroundColor Cyan
 $LatestTag = ""
 try {
     $req = [System.Net.HttpWebRequest]::Create("https://github.com/$RepoSlug/releases/latest")
@@ -168,7 +168,7 @@ if (Test-Path $BinDest) {
 }
 
 if ($Mode -eq "update" -and -not $Force -and $InstalledVer -and $LatestVer -and ($InstalledVer -eq $LatestVer)) {
-    Write-Host "✓ repos v$InstalledVer ya esta instalado y actualizado en $BinDest." -ForegroundColor Green
+    Write-Host "[OK] repos v$InstalledVer ya esta instalado y actualizado en $BinDest." -ForegroundColor Green
     Add-UserPath $InstallDir
     Ensure-PowerShellHook
     return
@@ -182,11 +182,11 @@ $TmpFile = Join-Path $InstallDir ".repos.tmp.$([guid]::NewGuid().ToString('N')).
 
 try {
     if ($Mode -eq "update") {
-        $verInfo = if ($InstalledVer) { "v$InstalledVer → $($LatestTag)" } else { "→ $LatestTag" }
-        Write-Host "↻ Actualizando repos ($verInfo)..." -ForegroundColor Cyan
+        $verInfo = if ($InstalledVer) { "v$InstalledVer -> $($LatestTag)" } else { "-> $LatestTag" }
+        Write-Host "-> Actualizando repos ($verInfo)..." -ForegroundColor Cyan
     } else {
         $label = if ($LatestTag) { $LatestTag } else { "latest" }
-        Write-Host "↓ Instalando repos $label en $BinDest..." -ForegroundColor Cyan
+        Write-Host "-> Instalando repos $label en $BinDest..." -ForegroundColor Cyan
     }
 
     if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
@@ -226,10 +226,10 @@ try {
 } catch {}
 
 if ($Mode -eq "update") {
-    $arrow = if ($InstalledVer) { " (v$InstalledVer → v$FinalVer)" } else { " (v$FinalVer)" }
-    Write-Host "✓ repos actualizado correctamente$arrow en $BinDest" -ForegroundColor Green
+    $arrow = if ($InstalledVer) { " (v$InstalledVer -> v$FinalVer)" } else { " (v$FinalVer)" }
+    Write-Host "[OK] repos actualizado correctamente$arrow en $BinDest" -ForegroundColor Green
 } else {
-    Write-Host "✓ repos v$FinalVer instalado correctamente en $BinDest" -ForegroundColor Green
+    Write-Host "[OK] repos v$FinalVer instalado correctamente en $BinDest" -ForegroundColor Green
 }
 
 function Install-VsCodeExtension {
@@ -250,7 +250,7 @@ function Install-VsCodeExtension {
                 foreach ($ed in $editors) {
                     & $ed --install-extension $tmpVsix --force 2>$null | Out-Null
                     if ($LASTEXITCODE -eq 0) {
-                        Write-Host "✓ Extensión VS Code de repos instalada/actualizada en $ed" -ForegroundColor Green
+                        Write-Host "[OK] Extension VS Code de repos instalada/actualizada en $ed" -ForegroundColor Green
                     }
                 }
             }
@@ -265,4 +265,4 @@ function Install-VsCodeExtension {
 Add-UserPath $InstallDir
 Ensure-PowerShellHook
 Install-VsCodeExtension
-Write-Host "→ Listo. Prueba ejecutando: repos --version" -ForegroundColor Gray
+Write-Host "-> Listo. Prueba ejecutando: repos --version" -ForegroundColor Gray

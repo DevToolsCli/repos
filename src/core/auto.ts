@@ -2,8 +2,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILENAME, DEFAULT_COMMIT_TYPES, gitPathFor } from './config.ts';
 import { gh, git, IS_WIN, runCommand } from './exec.ts';
+import { withNxInstallLock } from './nxLock.ts';
 import { writeExcludeBlock } from './state.ts';
 import { EXIT_ERROR, ReposError } from './types.ts';
+
+function formatOutputTail(stderr: string, stdout: string, maxLines = 10): string {
+  const combined = [stderr, stdout]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join('\n');
+  if (!combined) return '';
+  const lines = combined
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter(Boolean);
+  return lines.slice(-maxLines).join('\n');
+}
 
 export interface AutoConfig {
   commandsUp: string[];
@@ -108,23 +122,27 @@ export function runNpmScripts(
     }
   }
 
-  for (const s of scripts) {
-    opts.onStep?.(s);
-    const res = runCommand('npm', ['run', s], {
-      cwd: repoDir,
-      stdio: opts.quiet ? 'pipe' : 'inherit',
-      shell: IS_WIN,
-      nonInteractive: opts.nonInteractive,
-    });
-    if (!res.ok) {
-      throw new ReposError(
-        `Fallo el comando automatico "npm run ${s}" (codigo ${res.status}).`,
-        EXIT_ERROR,
-        'AUTO_SCRIPT_FAILED',
-        { script: s, stderr: res.stderr }
-      );
+  withNxInstallLock(repoDir, () => {
+    for (const s of scripts) {
+      opts.onStep?.(s);
+      const res = runCommand('npm', ['run', s], {
+        cwd: repoDir,
+        stdio: opts.quiet ? 'pipe' : 'inherit',
+        shell: IS_WIN,
+        nonInteractive: opts.nonInteractive,
+      });
+      if (!res.ok) {
+        const tail = opts.quiet ? formatOutputTail(res.stderr, res.stdout) : '';
+        const detail = tail ? `\n${tail}` : '';
+        throw new ReposError(
+          `Fallo el comando automatico "npm run ${s}" (codigo ${res.status}).${detail}\nTip: corrige el error o usa "--no-hooks" para omitir auto.json temporalmente.`,
+          EXIT_ERROR,
+          'AUTO_SCRIPT_FAILED',
+          { script: s, status: res.status, stderr: res.stderr, stdout: res.stdout }
+        );
+      }
     }
-  }
+  });
 }
 
 export function buildAutoRepoTemplate(): Record<string, boolean> {
@@ -161,18 +179,21 @@ export function loadAutoRepoManager(repoDir: string): AutoRepoManager | null {
 export function runAutoRepoInstall(
   repoDir: string,
   opts: { nonInteractive?: boolean; quiet?: boolean; onStart?: (mgr: AutoRepoManager) => void } = {}
-): { ran: boolean; manager?: AutoRepoManager; ok: boolean; status: number } {
+): { ran: boolean; manager?: AutoRepoManager; ok: boolean; status: number; output?: string } {
   const mgr = loadAutoRepoManager(repoDir);
   if (!mgr) return { ran: false, ok: true, status: 0 };
 
   opts.onStart?.(mgr);
-  const res = runCommand(mgr.cmd, mgr.args, {
-    cwd: repoDir,
-    stdio: opts.quiet ? 'pipe' : 'inherit',
-    shell: IS_WIN,
-    nonInteractive: opts.nonInteractive,
+  return withNxInstallLock(repoDir, () => {
+    const res = runCommand(mgr.cmd, mgr.args, {
+      cwd: repoDir,
+      stdio: opts.quiet ? 'pipe' : 'inherit',
+      shell: IS_WIN,
+      nonInteractive: opts.nonInteractive,
+    });
+    const output = !res.ok && opts.quiet ? formatOutputTail(res.stderr, res.stdout) : undefined;
+    return { ran: true, manager: mgr, ok: res.ok, status: res.status, output };
   });
-  return { ran: true, manager: mgr, ok: res.ok, status: res.status };
 }
 
 export function createAutoRepoTemplate(repoDir: string, overwrite = false): {

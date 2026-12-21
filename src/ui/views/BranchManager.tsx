@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
-import { createBranch, deleteBranch, getFocusForBranch, listBranches, switchBranch } from '../../core/branch.ts';
+import {
+  createBranch,
+  deleteBranch,
+  getFocusForBranch,
+  inferSubfolderFromCwd,
+  listBranches,
+  requiresComponentFocus,
+  switchBranch,
+} from '../../core/branch.ts';
 import { git, gitAsync, writeCdTarget } from '../../core/exec.ts';
 import {
   applyIssueCodeToText,
@@ -96,6 +104,8 @@ export const BranchManager: React.FC<{
   const protectedSet = useMemo(() => new Set(ctx.config.protectedBranches), [ctx.config.protectedBranches]);
   const currentBranch = branches.find((b) => b.current)?.name || '(detached)';
   const currentFocus = currentBranch !== '(detached)' ? getFocusForBranch(ctx, repoName, currentBranch) : null;
+  const cwdFocus = useMemo(() => inferSubfolderFromCwd(repoDir), [repoDir]);
+  const monorepoNeedsFocus = useMemo(() => requiresComponentFocus(repoDir), [repoDir]);
 
   const filtered = useMemo(() => {
     const f = filter.toLowerCase();
@@ -252,10 +262,13 @@ export const BranchManager: React.FC<{
           branch: name,
           prTitle: newPrTitle.trim() || name,
           prBody: newPrBody.trim(),
+          cwd: process.cwd(),
           nonInteractive: true,
         });
+        const focusInfo = res.focus ? ` · focus:${res.focus}` : '';
         const prInfo = res.pr?.id ? ` · PR #${res.pr.id} draft` : res.prWarning ? ` (${res.prWarning})` : '';
-        onDone({ type: 'done', message: `✓ Rama "${res.branch}" creada desde ${res.base}${prInfo}` });
+        const warnInfo = res.focusWarning ? `\n⚠ ${res.focusWarning}` : '';
+        onDone({ type: 'done', message: `✓ Rama "${res.branch}" creada desde ${res.base}${focusInfo}${prInfo}${warnInfo}` });
         exit();
       } catch (e) {
         setStatus((e as Error).message);
@@ -264,7 +277,21 @@ export const BranchManager: React.FC<{
 
     return (
       <Box flexDirection="column">
-        <HeaderBar title={`repos branch new · ${repoName}`} meta={`desde: ${currentBranch}`} color="green" />
+        <HeaderBar
+          title={`repos branch new · ${repoName}`}
+          meta={`desde: ${currentBranch}${cwdFocus ? ` · focus: ${cwdFocus}` : ''}`}
+          color="green"
+        />
+        {!cwdFocus && monorepoNeedsFocus ? (
+          <Text color="yellow" wrap="truncate">
+            {trunc(
+              ctx.config.focusGuard === 'block'
+                ? '⚠ focusGuard=block: entra a un componente o usa "repos focus <carpeta>" antes de crear rama.'
+                : 'ℹ Sin focus de componente (se creara sobre todo el repo; entra a una subcarpeta o usa "repos focus").',
+              cols
+            )}
+          </Text>
+        ) : null}
         <InlineInput
           label="Rama"
           value={newName}

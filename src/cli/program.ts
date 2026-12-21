@@ -7,6 +7,7 @@ import {
 } from '../core/auto.ts';
 import {
   applyConflictResolution,
+  checkMissingFocusGuard,
   createBranch,
   deleteBranch,
   detectOngoingOperation,
@@ -171,12 +172,12 @@ function getRuntime(program: Command): RuntimeOptions {
   };
 }
 
-function getCtx(rt: RuntimeOptions): WorkspaceContext {
+function getCtx(rt: RuntimeOptions, opts: { skipNxAuto?: boolean } = {}): WorkspaceContext {
   const ctx = resolveWorkspaceContext({
     orgOverride: rt.orgOverride,
     nonInteractive: !isTtyAvailable(rt),
   });
-  if (ctx.repoDir) triggerNxAutoInstall(ctx.repoDir);
+  if (ctx.repoDir && !opts.skipNxAuto) triggerNxAutoInstall(ctx.repoDir);
   return ctx;
 }
 
@@ -374,7 +375,7 @@ export function buildProgram(): Command {
     .action(async (msgParts: string[], cmdOpts) => {
       const rt = getRuntime(program);
       const yes = rt.yes || Boolean(cmdOpts.yes);
-      const ctx = getCtx(rt);
+      const ctx = getCtx(rt, { skipNxAuto: true });
       const { repoDir, repoName } = requireRepo(ctx);
       const tty = isTtyAvailable(rt) && !rt.json;
 
@@ -412,6 +413,20 @@ export function buildProgram(): Command {
       }
 
       const focusGuard = ctx.config.focusGuard || 'off';
+      const missingFocus = checkMissingFocusGuard(ctx, repoDir, repoName, branch, 'hacer commit', {
+        allowOutsideFocus: Boolean(cmdOpts.allowOutsideFocus),
+      });
+      if (missingFocus.blocked) {
+        throw new ReposError(missingFocus.errorMessage!, EXIT_ERROR, 'NO_FOCUS_SET', {
+          repo: repoName,
+          branch,
+          pins: missingFocus.pins,
+        });
+      }
+      if (missingFocus.warning && !rt.json && !rt.quiet && !tty) {
+        console.error(fmt.yellow(`⚠ ${missingFocus.warning}`));
+      }
+
       const outOfFocus =
         focusGuard !== 'off' && !cmdOpts.allowOutsideFocus
           ? findOutOfFocusFiles(ctx, repoName, branch, initialChanges)
@@ -546,6 +561,9 @@ export function buildProgram(): Command {
       if (result.ignoredFiles.length) {
         lines.push(fmt.yellow(`ℹ Omitidos por ignoreFiles: ${result.ignoredFiles.join(', ')}`));
       }
+      if (focusGuard === 'warn' && missingFocus.warning) {
+        lines.push(fmt.yellow(`⚠ ${missingFocus.warning}`));
+      }
       if (focusGuard === 'warn' && outOfFocus.focus && outOfFocus.outside.length > 0) {
         lines.push(
           fmt.yellow(
@@ -569,7 +587,7 @@ export function buildProgram(): Command {
     .option('--no-hooks', 'Omitir commands_down de auto.json')
     .action(async (cmdOpts) => {
       const rt = getRuntime(program);
-      const ctx = getCtx(rt);
+      const ctx = getCtx(rt, { skipNxAuto: true });
       const { repoDir, repoName } = requireRepo(ctx);
       const result = await withCliProgress(rt, 'Actualizando rama desde origin', () =>
         pullBranch(repoDir, {
@@ -598,7 +616,7 @@ export function buildProgram(): Command {
     .option('--list', 'Listar ramas destino disponibles y ancladas')
     .action(async (target: string | undefined, cmdOpts) => {
       const rt = getRuntime(program);
-      const ctx = getCtx(rt);
+      const ctx = getCtx(rt, { skipNxAuto: true });
       const { repoDir, repoName } = requireRepo(ctx);
       const tty = isTtyAvailable(rt) && !rt.json;
       const currentBranch = gitOut(repoDir, ['branch', '--show-current']);
@@ -872,7 +890,7 @@ export function buildProgram(): Command {
     .option('--no-network', 'Omitir comprobaciones remotas (solo diagnostico local)')
     .action(async (cmdOpts) => {
       const rt = getRuntime(program);
-      const ctx = getCtx(rt);
+      const ctx = getCtx(rt, { skipNxAuto: true });
       const { repoDir, repoName } = requireRepo(ctx);
       const tty = isTtyAvailable(rt) && !rt.json;
 
@@ -937,10 +955,13 @@ export function buildProgram(): Command {
       .option('--title <title>', 'Titulo del PR en borrador')
       .option('--body <text>', 'Descripcion (body) del PR en borrador')
       .option('--body-file <path>', 'Archivo con la descripcion del PR')
+      .option('--focus <folder>', 'Carpeta/componente a enfocar en la nueva rama')
+      .option('--no-auto-focus', 'No inferir automaticamente el focus desde la subcarpeta actual')
+      .option('--allow-outside-focus', 'Permitir crear rama sin focus de componente cuando focusGuard esta activo')
       .option('--no-pr', 'No crear PR en borrador')
       .action(async (name: string | undefined, cmdOpts) => {
         const rt = getRuntime(program);
-        const ctx = getCtx(rt);
+        const ctx = getCtx(rt, { skipNxAuto: true });
         const { repoDir, repoName } = requireRepo(ctx);
         const tty = isTtyAvailable(rt) && !rt.json;
 
@@ -977,12 +998,22 @@ export function buildProgram(): Command {
             prTitle,
             prBody,
             prBodyFile,
+            focus: cmdOpts.focus,
+            cwd: process.cwd(),
+            noAutoFocus: cmdOpts.autoFocus === false,
+            allowOutsideFocus: Boolean(cmdOpts.allowOutsideFocus),
             noPr: cmdOpts.pr === false,
             nonInteractive: !tty,
           })
         );
 
+        if (cmdOpts.focus && res.focus) {
+          writeCdTarget(path.join(repoDir, res.focus));
+        }
+
         const lines = [fmt.green(`✓ Rama "${res.branch}" creada desde "${res.base}" y publicada en origin.`)];
+        if (res.focus) lines.push(fmt.cyan(`✓ Focus aplicado: ${repoName}/${res.focus}`));
+        if (res.focusWarning) lines.push(fmt.yellow(`⚠ ${res.focusWarning}`));
         if (res.dirtyWarning) lines.push(fmt.yellow('Aviso: habia cambios locales sin stage; se mantienen en el arbol.'));
         if (res.pr?.id) lines.push(fmt.green(`✓ PR #${res.pr.id} borrador: ${res.pr.url || ''}`));
         if (res.prWarning) lines.push(fmt.yellow(`Aviso PR: ${res.prWarning}`));
@@ -1000,7 +1031,7 @@ export function buildProgram(): Command {
       .action(async (name: string | undefined, cmdOpts) => {
         const rt = getRuntime(program);
         const yes = rt.yes || Boolean(cmdOpts.yes);
-        const ctx = getCtx(rt);
+        const ctx = getCtx(rt, { skipNxAuto: true });
         const { repoDir, repoName } = requireRepo(ctx);
         const tty = isTtyAvailable(rt) && !rt.json;
 
@@ -1048,14 +1079,33 @@ export function buildProgram(): Command {
       .option('--ready', 'Crear listo para revision')
       .option('--reviewer <user>', 'Reviewer (repetible)', collect, [])
       .option('--assignee <user>', 'Assignee (repetible)', collect, [])
+      .option('--allow-outside-focus', 'Permitir crear PR sin focus de componente cuando focusGuard esta activo')
       .action(async (cmdOpts) => {
         const rt = getRuntime(program);
-        const ctx = getCtx(rt);
+        const ctx = getCtx(rt, { skipNxAuto: true });
         const { repoDir, repoName } = requireRepo(ctx);
         const tty = isTtyAvailable(rt) && !rt.json;
         const branch = gitOut(repoDir, ['branch', '--show-current']);
         if (!branch) throw new ReposError('HEAD desacoplado.');
         const base = cmdOpts.base || ctx.config.protectedBranches[0] || 'main';
+        if (branch === base) {
+          throw new ReposError(
+            `No puedes crear un PR desde "${branch}" hacia la misma rama "${base}". Crea primero una rama de trabajo con "repos new branch <nombre>".`,
+            EXIT_ERROR,
+            'SAME_BRANCH_PR'
+          );
+        }
+
+        const focusCheck = checkMissingFocusGuard(ctx, repoDir, repoName, branch, `crear PR en "${branch}"`, {
+          allowOutsideFocus: Boolean(cmdOpts.allowOutsideFocus),
+        });
+        if (focusCheck.blocked) {
+          throw new ReposError(focusCheck.errorMessage!, EXIT_ERROR, 'NO_FOCUS_SET', {
+            repo: repoName,
+            branch,
+            pins: focusCheck.pins,
+          });
+        }
 
         let title: string | undefined = cmdOpts.title;
         let body: string | undefined = cmdOpts.body;
@@ -1082,7 +1132,9 @@ export function buildProgram(): Command {
           assignees: cmdOpts.assignee,
           nonInteractive: !tty,
         });
-        emitOutput(rt, pr, fmt.green(`✓ PR #${pr.id || ''} creado: ${pr.url || ''}`));
+        const lines = [fmt.green(`✓ PR #${pr.id || ''} creado: ${pr.url || ''}`)];
+        if (focusCheck.warning) lines.push(fmt.yellow(`⚠ ${focusCheck.warning}`));
+        emitOutput(rt, { ...pr, ...(focusCheck.warning ? { focusWarning: focusCheck.warning } : {}) }, lines.join('\n'));
       });
   };
 
@@ -1098,7 +1150,7 @@ export function buildProgram(): Command {
       .option('--no-hooks', 'Omitir commands_up de auto.json')
       .action(async (cmdOpts) => {
         const rt = getRuntime(program);
-        const ctx = getCtx(rt);
+        const ctx = getCtx(rt, { skipNxAuto: true });
         const { repoDir, repoName } = requireRepo(ctx);
         const tty = isTtyAvailable(rt) && !rt.json;
 
@@ -2041,7 +2093,7 @@ export function buildProgram(): Command {
     .action((cmdOpts) => {
       const rt = getRuntime(program);
       const yes = rt.yes || Boolean(cmdOpts.yes);
-      const ctx = getCtx(rt);
+      const ctx = getCtx(rt, { skipNxAuto: true });
       const { repoDir, repoName } = requireRepo(ctx);
       const a = createAutoTemplate(repoDir, yes);
       const r = createAutoRepoTemplate(repoDir, yes);
@@ -2068,7 +2120,7 @@ export function buildProgram(): Command {
     .action((cmdOpts) => {
       const rt = getRuntime(program);
       const yes = rt.yes || Boolean(cmdOpts.yes);
-      const ctx = getCtx(rt);
+      const ctx = getCtx(rt, { skipNxAuto: true });
       const { repoDir, repoName } = requireRepo(ctx);
       const r = createAutoRepoTemplate(repoDir, yes);
       if (r.existed && !r.created) {

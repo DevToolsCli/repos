@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import {
   applyConflictResolution,
+  checkMissingFocusGuard,
   executeCommitAndPush,
   fileHasConflictMarkers,
   findOutOfFocusFiles,
@@ -202,6 +203,11 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
     return res.focus && res.outside.length ? res : null;
   }, [ctx, repoName, branch, changesInfo.allowed]);
 
+  const missingFocusWarn = useMemo(() => {
+    if (ctx.config.focusGuard !== 'warn') return null;
+    return checkMissingFocusGuard(ctx, repoDir, repoName, branch, 'hacer commit').warning || null;
+  }, [ctx, repoDir, repoName, branch]);
+
   const filteredTypes = useMemo(() => {
     const f = typeFilter.toLowerCase();
     return f
@@ -223,7 +229,13 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
       onDone(`✓ ${res.committedCount} archivo(s) subidos a ${res.branch} ("${res.message}")${extra}`);
       exit();
     } catch (e) {
-      setStatus((e as Error).message);
+      const msg = (e as Error).message || String(e);
+      if (msg.includes('\n')) {
+        onDone(`Error en commit: ${msg}`);
+        exit();
+        return;
+      }
+      setStatus(msg);
       setStep('desc');
     }
   };
@@ -410,6 +422,7 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
       ...(changesInfo.ignored.length
         ? [`  ℹ Omitidos por ignoreFiles: ${changesInfo.ignored.map((i) => i.file).join(', ')}`]
         : []),
+      ...(missingFocusWarn ? [`  ⚠ ${missingFocusWarn}`] : []),
       ...(focusWarn
         ? [
             `  ⚠ ${focusWarn.outside.length} archivo(s) fuera del focus "${focusWarn.focus}": ${focusWarn.outside
@@ -445,6 +458,9 @@ export const CommitFlowView: React.FC<CommitFlowProps> = ({
         <Text color="yellow">
           {trunc(`ℹ Omitidos por ignoreFiles: ${changesInfo.ignored.map((i) => i.file).join(', ')}`, cols)}
         </Text>
+      ) : null}
+      {missingFocusWarn ? (
+        <Text color="yellow">{trunc(`⚠ ${missingFocusWarn}`, cols)}</Text>
       ) : null}
       {focusWarn ? (
         <Text color="yellow">

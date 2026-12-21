@@ -40,7 +40,9 @@ import {
   buildCircuitGraphLayout,
   buildCircuitTracePath,
 } from '../vscode-extension/src/circuitGraph.ts';
-import { savePrCacheEntry } from '../src/core/prs.ts';
+import { loadPrCache, markPrReadyIfDraft, resolveBranchPr, savePrCacheEntry } from '../src/core/prs.ts';
+import { runNpmScripts } from '../src/core/auto.ts';
+import { acquireNxLock, isNxInstallRunning, releaseNxLock, withNxInstallLock } from '../src/core/nxLock.ts';
 import { listBranchFolders, parseCopyCliArgs } from '../src/core/copy.ts';
 import {
   deleteStaleBranches,
@@ -2302,5 +2304,214 @@ exit 0
     expect(deletedJson.data.deletedLocal).toBe(true);
     expect(deletedJson.data.deletedRemote).toBe(true);
     expect(run('git', ['branch', '--show-current'], work).stdout.trim()).toBe('main');
+  });
+
+  test('docs/install.ps1 is pure ASCII without UTF-8 BOM for Windows PowerShell 5.1 irm | iex', () => {
+    const raw = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'install.ps1'));
+    expect(raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf).toBe(false);
+    const nonAsciiIndex = raw.findIndex((b) => b > 127);
+    expect(nonAsciiIndex).toBe(-1);
+    expect(raw.toString('utf8').startsWith('# Auto-instalador')).toBe(true);
+  });
+
+  test('runNpmScripts surfaces stderr tail when quiet=true and serializes via Nx install lock', () => {
+    const wsDir = path.join(tmpBase, 'auto-script-err-ws');
+    fs.mkdirSync(wsDir, { recursive: true });
+    const { work } = initBareAndClone(wsDir, 'hook-app');
+
+    // Create a failing npm script that writes to stderr
+    fs.writeFileSync(
+      path.join(work, 'package.json'),
+      JSON.stringify({
+        name: 'hook-app',
+        scripts: {
+          openapi: 'node -e "console.error(\'SyntaxError: Unexpected end of input in @orval/core\'); process.exit(1)"',
+          okhook: 'node -e "process.exit(0)"',
+        },
+      })
+    );
+
+    // 1. Failing script in quiet mode must include stderr detail and --no-hooks tip
+    let caughtMsg = '';
+    try {
+      runNpmScripts(work, ['openapi'], 'commands_down', { nonInteractive: true, quiet: true });
+    } catch (e) {
+      caughtMsg = (e as Error).message;
+    }
+    expect(caughtMsg).toContain('npm run openapi');
+    expect(caughtMsg).toContain('Unexpected end of input');
+    expect(caughtMsg).toContain('--no-hooks');
+
+    // 2. withNxInstallLock holds and releases the lock around foreground scripts
+    let lockedInside = false;
+    withNxInstallLock(work, () => {
+      lockedInside = isNxInstallRunning(work);
+    });
+    expect(lockedInside).toBe(true);
+    expect(isNxInstallRunning(work)).toBe(false);
+
+    // 3. Stale lock with dead PID is automatically cleaned up
+    const lock = acquireNxLock(work);
+    expect(lock).not.toBeNull();
+    fs.writeFileSync(lock!, JSON.stringify({ pid: 99999999, startedAt: Date.now() }));
+    expect(isNxInstallRunning(work)).toBe(false);
+    releaseNxLock(lock);
+  });
+
+  test('resolveBranchPr and markPrReadyIfDraft recover cleanly when cached PR was closed or deleted', () => {
+    const wsDir = path.join(tmpBase, 'stale-pr-cache-ws');
+    fs.mkdirSync(wsDir, { recursive: true });
+    const { work } = initBareAndClone(wsDir, 'pr-cache-repo');
+    run('git', ['checkout', '-b', 'feat/recreated-pr'], work);
+    run('git', ['push', '-u', 'origin', 'feat/recreated-pr'], work);
+
+    const fakeBin = path.join(tmpBase, 'fake-gh-stale-pr');
+    fs.mkdirSync(fakeBin, { recursive: true });
+    const modeFile = path.join(tmpBase, 'fake-gh-mode.txt');
+    fs.writeFileSync(
+      path.join(fakeBin, 'gh'),
+      `#!/bin/sh
+MODE="$(cat "${modeFile}")"
+if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
+  if [ "$MODE" = "deleted" ]; then
+    echo "no pull requests found for branch or id" >&2
+    exit 1
+  fi
+  if [ "$MODE" = "replaced" ]; then
+    if [ "$3" = "10" ]; then
+      echo '{"number":10,"url":"https://github.com/acme/repo/pull/10","title":"Old","isDraft":false,"state":"CLOSED","baseRefName":"main"}'
+      exit 0
+    fi
+    echo '{"number":11,"url":"https://github.com/acme/repo/pull/11","title":"New PR","isDraft":true,"state":"OPEN","baseRefName":"main"}'
+    exit 0
+  fi
+fi
+if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
+  if [ "$MODE" = "replaced" ]; then
+    echo '[{"number":11,"url":"https://github.com/acme/repo/pull/11","title":"New PR","isDraft":true,"state":"OPEN","baseRefName":"main"}]'
+    exit 0
+  fi
+  echo '[]'
+  exit 0
+fi
+if [ "$1" = "pr" ] && [ "$2" = "ready" ]; then
+  if [ "$MODE" = "deleted" ]; then
+    echo "Could not resolve to a PullRequest with the number of 10." >&2
+    exit 1
+  fi
+  exit 0
+fi
+exit 1
+`,
+      { mode: 0o755 }
+    );
+
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${fakeBin}:${prevPath || ''}`;
+    try {
+      const ctx = resolveWorkspaceContext({ cwd: work, orgOverride: 'acme-org' });
+
+      // Case 1: Cached PR #10 was deleted on GitHub -> resolveBranchPr clears stale id (preserves base) & markPrReadyIfDraft does not warn
+      savePrCacheEntry(work, 'feat/recreated-pr', {
+        id: 10,
+        url: 'https://github.com/acme/repo/pull/10',
+        title: 'Deleted PR',
+        base: 'main',
+        draft: true,
+        state: 'OPEN',
+      });
+      fs.writeFileSync(modeFile, 'deleted');
+
+      const readyDeleted = markPrReadyIfDraft(ctx, work, 'feat/recreated-pr', true);
+      expect(readyDeleted.changed).toBe(false);
+      expect(readyDeleted.warning).toBeUndefined();
+      const cacheAfterDelete = loadPrCache(work)['feat/recreated-pr'];
+      expect(cacheAfterDelete?.id).toBeUndefined();
+      expect(cacheAfterDelete?.base).toBe('main');
+
+      // Case 2: Cached PR #10 was closed and PR #11 was opened on the same branch -> resolves to #11!
+      savePrCacheEntry(work, 'feat/recreated-pr', {
+        id: 10,
+        url: 'https://github.com/acme/repo/pull/10',
+        title: 'Old Closed PR',
+        base: 'main',
+        draft: false,
+        state: 'CLOSED',
+      });
+      fs.writeFileSync(modeFile, 'replaced');
+
+      const resolved = resolveBranchPr(work, 'feat/recreated-pr', true);
+      expect(resolved?.id).toBe(11);
+      expect(resolved?.state).toBe('OPEN');
+      expect(loadPrCache(work)['feat/recreated-pr']?.id).toBe(11);
+    } finally {
+      process.env.PATH = prevPath;
+    }
+  });
+
+  test('monorepo focusGuard=block prevents branch/PR/commit without component focus and auto-infers focus from subfolder', () => {
+    const wsDir = path.join(tmpBase, 'focus-branch-guard-ws');
+    fs.mkdirSync(wsDir, { recursive: true });
+    runRepos(['init', 'root', '--org', 'acme-org', '--dir', wsDir], tmpBase);
+    run('git', ['config', 'user.name', 'Test Dev'], wsDir);
+    run('git', ['config', 'user.email', 'dev@acme.test'], wsDir);
+    expect(
+      runRepos(['config', 'set', 'focusGuard', 'block', '--repo', 'root', '--branch', 'main', '--no-push', '--json'], wsDir).status
+    ).toBe(0);
+
+    const { work } = initBareAndClone(wsDir, 'frontend-nx');
+    fs.mkdirSync(path.join(work, 'packages', 'vehiculos'), { recursive: true });
+    fs.mkdirSync(path.join(work, 'packages', 'billing'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'nx.json'), JSON.stringify({ npmScope: 'flotip' }));
+    fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name: 'frontend-nx', devDependencies: { nx: '19.0.0' } }));
+    run('git', ['add', '-A'], work);
+    run('git', ['commit', '-m', 'chore/init nx'], work);
+    run('git', ['push', 'origin', 'main'], work);
+
+    // 1. Creating a branch from repo root without --focus must be blocked (NO_FOCUS_SET)
+    const blockedBranch = runRepos(
+      ['new', 'branch', 'feat/root-mistake', '--no-pr', '--json'],
+      work,
+      { REPOS_DISABLE_NX_AUTO: '1' }
+    );
+    expect(blockedBranch.status).toBe(1);
+    expect(JSON.parse(blockedBranch.stderr).error.code).toBe('NO_FOCUS_SET');
+
+    // 2. Creating a branch from INSIDE packages/vehiculos auto-infers focus and succeeds!
+    const inferredBranch = runRepos(
+      ['new', 'branch', 'feat/vehiculos-ui', '--no-pr', '--json'],
+      path.join(work, 'packages', 'vehiculos'),
+      { REPOS_DISABLE_NX_AUTO: '1' }
+    );
+    expect(inferredBranch.status).toBe(0);
+    const inferredData = JSON.parse(inferredBranch.stdout).data;
+    expect(inferredData.focus).toBe('packages/vehiculos');
+
+    // 3. Creating a branch from repo root with explicit --focus works too
+    run('git', ['checkout', 'main'], work);
+    const explicitBranch = runRepos(
+      ['new', 'branch', 'feat/billing-ui', '--focus', 'packages/billing', '--no-pr', '--json'],
+      work,
+      { REPOS_DISABLE_NX_AUTO: '1' }
+    );
+    expect(explicitBranch.status).toBe(0);
+    expect(JSON.parse(explicitBranch.stdout).data.focus).toBe('packages/billing');
+
+    // 4. Attempting `repos new pr` on main -> main fails fast with SAME_BRANCH_PR
+    run('git', ['checkout', 'main'], work);
+    const samePr = runRepos(['new', 'pr', '--json'], work, { REPOS_DISABLE_NX_AUTO: '1' });
+    expect(samePr.status).toBe(1);
+    expect(JSON.parse(samePr.stderr).error.code).toBe('SAME_BRANCH_PR');
+
+    // 5. Creating a branch without focus using --allow-outside-focus succeeds, then PR create without focus is blocked unless --allow-outside-focus
+    const bypassBranch = runRepos(
+      ['new', 'branch', 'feat/global-config', '--no-pr', '--allow-outside-focus', '--json'],
+      work,
+      { REPOS_DISABLE_NX_AUTO: '1' }
+    );
+    expect(bypassBranch.status).toBe(0);
+    const blockedPr = runRepos(['new', 'pr', '--json'], work, { REPOS_DISABLE_NX_AUTO: '1' });
+    expect(blockedPr.status).toBe(1);
+    expect(JSON.parse(blockedPr.stderr).error.code).toBe('NO_FOCUS_SET');
   });
 });

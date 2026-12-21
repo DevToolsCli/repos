@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
-import { runAutoReviewCommitStep } from '../../core/branch.ts';
+import { checkMissingFocusGuard, runAutoReviewCommitStep } from '../../core/branch.ts';
 import { gitOut } from '../../core/exec.ts';
 import {
   applyIssueCodeToText,
@@ -187,6 +187,18 @@ export const PrHubView: React.FC<{
             setStatus((e as Error).message);
           }
           return;
+        }
+        if (chosen.id === 'create') {
+          const base = ctx.config.protectedBranches[0] || 'main';
+          if (branch === base) {
+            setStatus(`No puedes crear un PR desde "${branch}" hacia la misma rama "${base}".`);
+            return;
+          }
+          const focusCheck = checkMissingFocusGuard(ctx, repoDir, repoName, branch, `crear PR en "${branch}"`);
+          if (focusCheck.blocked) {
+            setStatus(focusCheck.errorMessage || 'Falta focus de componente (focusGuard=block).');
+            return;
+          }
         }
         setStatus('');
         setSub(chosen.id);
