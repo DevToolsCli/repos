@@ -1,6 +1,6 @@
 {
   "name": "@devtoolscli/repos",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "description": "Multi-repo and branch/PR workflow CLI with compact Ink TUI and full non-TTY support",
   "license": "MIT",
   "type": "module",
