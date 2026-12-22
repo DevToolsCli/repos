@@ -10,7 +10,7 @@ const binName = isWin ? 'repos.exe' : 'repos';
 const sourceBin = path.join(rootDir, 'dist', binName);
 const sourceVsix = path.join(rootDir, 'dist', 'repos-vscode.vsix');
 const VSIX_EXT_ID = 'devtoolscli.devtoolscli-repos';
-const VSCODE_EDITORS = ['code', 'cursor', 'windsurf', 'antigravity', 'codium'];
+const VSCODE_EDITORS = ['code', 'code-insiders', 'cursor', 'windsurf', 'agy', 'codium'];
 const args = process.argv.slice(2);
 
 function reposDataDirLocal(): string {

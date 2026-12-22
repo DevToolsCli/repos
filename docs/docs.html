@@ -496,10 +496,21 @@ repos linear logout                                  # Cerrar sesión y borrar A
             <li><strong>Repos DX · Pull Requests:</strong> panel lateral contextual con resumen Kanban + <strong>Backlog de Linear</strong> cuando no hay PR abierto; al abrir cualquier PR se transforma en <strong>Comparador PR</strong> (commits, progreso <code>Visto ✓</code>, <code>◎ Guía Fantasma</code>, <code>⇄ Lado a Lado</code> y diff nativo). En el centro incluye Kanban 4 columnas (~1 pt GraphQL con fallback REST), modal nativo <strong>Nueva Rama + PR</strong> y vista dedicada de cuota de API de GitHub.</li>
           </ul>
           <div class="docs-code-block">
-            <pre class="doc-code"><code id="doc-cmd-vsix">bun run build:vscode                                    # Compila y empaqueta dist/repos-vscode.vsix
-code --install-extension dist/repos-vscode.vsix --force # Instalación manual inmediata</code></pre>
+            <pre class="doc-code"><code id="doc-cmd-vsix"># Solo extensión (sin npm · detecta editor y pregunta el perfil):
+curl -fsSL https://devtoolscli.github.io/repos/install-vscode.sh | bash
+# Windows PowerShell (sin | iex):
+curl.exe -fsSL https://devtoolscli.github.io/repos/install-vscode.ps1 -o "$env:TEMP\install-vscode.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\install-vscode.ps1"
+
+# Vía CLI con selector de perfiles:
+repos --select-profile
+repos --install-vscode --profile "mi-perfil"
+repos --vscode-status --profile "mi-perfil"</code></pre>
             <button type="button" class="copy-btn" data-copy="doc-cmd-vsix">Copiar</button>
           </div>
+          <p style="margin-top:8px;">
+            <a href="./repos-vscode.vsix" download="repos-vscode.vsix">Descargar <code>repos-vscode.vsix</code></a> ·
+            <a href="./index.html#extension-perfil">Generador interactivo de comando con <code>--profile</code> →</a>
+          </p>
         </article>
 
         <!-- Auto-update -->

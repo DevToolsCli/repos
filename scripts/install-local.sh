@@ -85,15 +85,15 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   fi
   [[ "$CLEAN_LEGACY" -eq 1 ]] && clean_legacy_aliases
 
-if [[ "$NO_VSCODE" != "1" && "$NO_VSCODE" != "true" && -f "$VSIX_SRC" ]]; then
-  for ed in code cursor windsurf antigravity codium; do
-    if command -v "$ed" >/dev/null 2>&1; then
-      if "$ed" --install-extension "$VSIX_SRC" --force >/dev/null 2>&1; then
-        echo "✓ Extensión VS Code instalada/actualizada en $ed"
+  if [[ "$NO_VSCODE" != "1" && "$NO_VSCODE" != "true" ]]; then
+    for ed in code code-insiders cursor windsurf agy codium; do
+      if command -v "$ed" >/dev/null 2>&1; then
+        if "$ed" --uninstall-extension "devtoolscli.devtoolscli-repos" >/dev/null 2>&1; then
+          echo "✓ Extensión VS Code desinstalada de $ed"
+        fi
       fi
-    fi
-  done
-fi
+    done
+  fi
   exit 0
 fi
 
@@ -128,7 +128,7 @@ fi
 [[ "$CLEAN_LEGACY" -eq 1 ]] && clean_legacy_aliases
 
 if [[ "$NO_VSCODE" != "1" && "$NO_VSCODE" != "true" && -f "$VSIX_SRC" ]]; then
-  for ed in code cursor windsurf antigravity codium; do
+  for ed in code code-insiders cursor windsurf agy codium; do
     if command -v "$ed" >/dev/null 2>&1; then
       if "$ed" --install-extension "$VSIX_SRC" --force >/dev/null 2>&1; then
         echo "✓ Extensión VS Code instalada/actualizada en $ed"

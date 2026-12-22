@@ -133,6 +133,13 @@ try {
 
   const kb = (fs.statSync(vsixOut).size / 1024).toFixed(1);
   console.log(`  OK: dist/repos-vscode.vsix (${kb} KB)`);
+
+  const docsDir = path.join(repoRoot, 'docs');
+  if (fs.existsSync(docsDir)) {
+    const docsVsix = path.join(docsDir, 'repos-vscode.vsix');
+    fs.copyFileSync(vsixOut, docsVsix);
+    console.log(`  OK: docs/repos-vscode.vsix (${kb} KB)`);
+  }
 } finally {
   fs.rmSync(stageDir, { recursive: true, force: true });
 }

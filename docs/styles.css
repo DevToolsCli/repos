@@ -3231,3 +3231,207 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+ * VS Code Extension Tabs & Profile Command Builder (DevToolsCli Standard)
+ * ========================================================================== */
+
+.stack-md {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.surface-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.surface-card .pivot-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.05));
+  overflow-x: auto;
+}
+
+.surface-card .tab-panel {
+  display: none;
+  padding: 22px;
+}
+
+.surface-card .tab-panel.active {
+  display: block;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+
+.badge--info {
+  color: var(--accent);
+  background: var(--accent-tint);
+  border-color: var(--accent-border);
+}
+
+.badge--success {
+  color: var(--success-fg);
+  background: var(--success-bg);
+  border-color: var(--success-border);
+}
+
+.badge--warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+[data-theme="dark"] .badge--warn {
+  color: #fbbf24;
+}
+
+.message-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--accent-border);
+  border-left: 3px solid var(--accent);
+  background: var(--accent-tint);
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.message-bar__icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.profile-builder__head {
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.profile-builder__eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.profile-builder__head h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.profile-builder__head p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+  max-width: 78ch;
+}
+
+.profile-builder__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 22px;
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.05));
+  border-bottom: 1px solid var(--border);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 220px;
+}
+
+.field--grow {
+  flex: 1 1 320px;
+}
+
+.field__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.field__input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 6px 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--card-bg);
+}
+
+.field__input-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.text-input {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+}
+
+.field__hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.select {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+@media (max-width: 720px) {
+  .profile-builder__head,
+  .profile-builder__controls,
+  .surface-card .tab-panel {
+    padding-inline: 16px;
+  }
+
+  .field {
+    width: 100%;
+    min-width: 0;
+  }
+}

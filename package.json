@@ -9,6 +9,7 @@
   },
   "files": [
     "dist/npm",
+    "dist/repos-vscode.vsix",
     "README.md"
   ],
   "engines": {

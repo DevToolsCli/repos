@@ -87,6 +87,34 @@ Invoke-Expression (repos shell-init powershell)
 
 *(En Linux también puedes configurarlo automáticamente con `./scripts/install-local.sh --shell-hook`.)*
 
+### Extensión de VS Code (`devtoolscli.devtoolscli-repos`) — Solo extensión y perfiles
+
+Puedes instalar **solo la extensión de VS Code** sin npm (detecta tu editor `code`, `code-insiders`, `cursor`, `windsurf`, `agy` o `codium` y tus perfiles de VS Code para preguntarte en cuál instalarla):
+
+```bash
+# Linux / macOS
+curl -fsSL https://devtoolscli.github.io/repos/install-vscode.sh | bash
+```
+
+```powershell
+# Windows (PowerShell, sin | iex)
+curl.exe -fsSL https://devtoolscli.github.io/repos/install-vscode.ps1 -o "$env:TEMP\install-vscode.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\install-vscode.ps1"
+```
+
+```cmd
+:: Windows (CMD)
+curl.exe -fsSL https://devtoolscli.github.io/repos/install-vscode.ps1 -o "%TEMP%\install-vscode.ps1" && powershell -NoProfile -ExecutionPolicy Bypass -File "%TEMP%\install-vscode.ps1"
+```
+
+O gestionarla directamente desde la CLI con soporte de perfiles (`--profile`, `--select-profile`, `--all-profiles`, `--editor`):
+
+```bash
+repos --select-profile
+repos --install-vscode --profile "mi-perfil"
+repos --vscode-status --profile "mi-perfil"
+repos --uninstall-vscode --profile "mi-perfil"
+```
+
 ---
 
 ## Modos de operación

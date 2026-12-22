@@ -82,30 +82,154 @@
   if (themeToggleBtn) themeToggleBtn.addEventListener('click', toggleTheme);
 
   /* ---------- Install OS Pivot Tabs (with auto-detection) ---------- */
-  const pivotTabs = document.querySelectorAll('.pivot-tab');
-  const tabPanels = document.querySelectorAll('.tab-panel');
+  const installCard = document.querySelector('.install-primary-card');
+  if (installCard) {
+    const pivotTabs = installCard.querySelectorAll('.pivot-tab');
+    const tabPanels = installCard.querySelectorAll('.tab-panel');
 
-  function activateInstallTab(tabKey) {
+    function activateInstallTab(tabKey) {
+      pivotTabs.forEach((btn) => {
+        const isMatch = btn.dataset.tab === tabKey;
+        btn.classList.toggle('active', isMatch);
+        btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      });
+      tabPanels.forEach((panel) => {
+        panel.classList.toggle('active', panel.id === `panel-${tabKey}`);
+      });
+    }
+
     pivotTabs.forEach((btn) => {
-      const isMatch = btn.dataset.tab === tabKey;
-      btn.classList.toggle('active', isMatch);
-      btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      btn.addEventListener('click', () => activateInstallTab(btn.dataset.tab));
     });
-    tabPanels.forEach((panel) => {
-      panel.classList.toggle('active', panel.id === `panel-${tabKey}`);
-    });
+
+    if (pivotTabs.length) {
+      const ua = navigator.userAgent || '';
+      const defaultOsTab = /Windows/i.test(ua) ? 'windows' : 'linux';
+      if (document.getElementById(`panel-${defaultOsTab}`)) {
+        activateInstallTab(defaultOsTab);
+      }
+    }
   }
 
-  pivotTabs.forEach((btn) => {
-    btn.addEventListener('click', () => activateInstallTab(btn.dataset.tab));
+  /* ---------- Scoped Pivot Tabs (#extension & #extension-perfil) ---------- */
+  document.querySelectorAll('[data-pivot-group]').forEach((group) => {
+    const tabs = group.querySelectorAll(':scope > .pivot-tabs .pivot-tab');
+    const panels = group.querySelectorAll(':scope > .tab-panel');
+
+    function activate(tabKey) {
+      tabs.forEach((btn) => {
+        const match = btn.dataset.tab === tabKey;
+        btn.classList.toggle('active', match);
+        btn.setAttribute('aria-selected', match ? 'true' : 'false');
+      });
+      panels.forEach((panel) => {
+        panel.classList.toggle('active', panel.dataset.panel === tabKey);
+      });
+    }
+
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => activate(btn.dataset.tab));
+    });
   });
 
-  if (pivotTabs.length) {
-    const ua = navigator.userAgent || '';
-    const defaultOsTab = /Windows/i.test(ua) ? 'windows' : 'linux';
-    if (document.getElementById(`panel-${defaultOsTab}`)) {
-      activateInstallTab(defaultOsTab);
+  /* ---------- VS Code Profile Command Builder ---------- */
+  const profileInput = document.getElementById('profile-name-input');
+  const profileEditorSelect = document.getElementById('profile-editor-select');
+  const profileClearBtn = document.getElementById('profile-clear-btn');
+  const profileStatusBadge = document.getElementById('profile-status-badge');
+
+  if (profileInput && profileEditorSelect) {
+    const VSIX_URL = 'https://devtoolscli.github.io/repos/repos-vscode.vsix';
+    const SH_URL = 'https://devtoolscli.github.io/repos/install-vscode.sh';
+    const PS1_URL = 'https://devtoolscli.github.io/repos/install-vscode.ps1';
+    const DEFAULT_PROFILE = 'mi-perfil';
+
+    const cmdPsScript = document.getElementById('cmd-prof-ps-script');
+    const cmdPsFull = document.getElementById('cmd-prof-ps-full');
+    const cmdPsOnly = document.getElementById('cmd-prof-ps-only');
+    const cmdCmdFull = document.getElementById('cmd-prof-cmd-full');
+    const cmdCmdOnly = document.getElementById('cmd-prof-cmd-only');
+    const cmdUnixFull = document.getElementById('cmd-prof-unix-full');
+    const cmdUnixScript = document.getElementById('cmd-prof-unix-script');
+    const cmdCliSelect = document.getElementById('cmd-prof-cli-select');
+    const cmdCliInstall = document.getElementById('cmd-prof-cli-install');
+    const cmdCliStatus = document.getElementById('cmd-prof-cli-status');
+
+    function escapePs(value) {
+      return value.replace(/`/g, '``').replace(/"/g, '`"').replace(/\$/g, '`$');
     }
+
+    function escapeCmd(value) {
+      return value.replace(/"/g, '').replace(/%/g, '%%');
+    }
+
+    function escapeBash(value) {
+      return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$').replace(/`/g, '\\`');
+    }
+
+    function updateProfileCommands() {
+      const raw = profileInput.value.trim();
+      const hasCustom = raw.length > 0;
+      const profile = hasCustom ? raw : DEFAULT_PROFILE;
+      const editor = profileEditorSelect.value || 'code';
+
+      const psProfile = escapePs(profile);
+      const cmdProfile = escapeCmd(profile);
+      const bashProfile = escapeBash(profile);
+      const editorFlag = editor !== 'code' ? ` --editor ${editor}` : '';
+      const psEditorFlag = editor !== 'code' ? ` -Editor ${editor}` : '';
+
+      if (cmdPsScript) {
+        cmdPsScript.textContent = `curl.exe -fsSL ${PS1_URL} -o "$env:TEMP\\install-vscode.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\install-vscode.ps1"${psEditorFlag} -Profile "${psProfile}"`;
+      }
+      if (cmdPsFull) {
+        cmdPsFull.textContent = `curl.exe -fsSL ${VSIX_URL} -o "$env:TEMP\\repos-vscode.vsix"; ${editor} --profile "${psProfile}" --install-extension "$env:TEMP\\repos-vscode.vsix" --force`;
+      }
+      if (cmdPsOnly) {
+        cmdPsOnly.textContent = `${editor} --profile "${psProfile}" --install-extension "$env:TEMP\\repos-vscode.vsix" --force`;
+      }
+      if (cmdCmdFull) {
+        cmdCmdFull.textContent = `curl.exe -fsSL ${VSIX_URL} -o "%TEMP%\\repos-vscode.vsix" && ${editor} --profile "${cmdProfile}" --install-extension "%TEMP%\\repos-vscode.vsix" --force`;
+      }
+      if (cmdCmdOnly) {
+        cmdCmdOnly.textContent = `${editor} --profile "${cmdProfile}" --install-extension "%TEMP%\\repos-vscode.vsix" --force`;
+      }
+      if (cmdUnixFull) {
+        cmdUnixFull.textContent = `curl -fsSL ${VSIX_URL} -o /tmp/repos-vscode.vsix && ${editor} --profile "${bashProfile}" --install-extension /tmp/repos-vscode.vsix --force`;
+      }
+      if (cmdUnixScript) {
+        cmdUnixScript.textContent = `curl -fsSL ${SH_URL} | bash -s --${editorFlag} --profile "${bashProfile}"`;
+      }
+      if (cmdCliSelect) {
+        cmdCliSelect.textContent = `repos --select-profile${editorFlag}`;
+      }
+      if (cmdCliInstall) {
+        cmdCliInstall.textContent = `repos --install-vscode${editorFlag} --profile "${bashProfile}"`;
+      }
+      if (cmdCliStatus) {
+        cmdCliStatus.textContent = `repos --vscode-status${editorFlag} --profile "${bashProfile}"`;
+      }
+
+      if (profileClearBtn) {
+        profileClearBtn.hidden = !hasCustom;
+      }
+
+      if (profileStatusBadge) {
+        profileStatusBadge.textContent = hasCustom ? `Perfil: ${profile}` : `Ejemplo: ${DEFAULT_PROFILE}`;
+        profileStatusBadge.classList.toggle('badge--success', hasCustom);
+        profileStatusBadge.classList.toggle('badge--info', !hasCustom);
+      }
+    }
+
+    profileInput.addEventListener('input', updateProfileCommands);
+    profileEditorSelect.addEventListener('change', updateProfileCommands);
+    profileClearBtn?.addEventListener('click', () => {
+      profileInput.value = '';
+      updateProfileCommands();
+      profileInput.focus();
+    });
+
+    updateProfileCommands();
   }
 
   /* ---------- Copy-to-Clipboard ---------- */
